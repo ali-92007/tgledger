@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 /** Mini-app API tests with real (signed) Telegram initData.   php tests/api.php */
 require __DIR__ . '/../bootstrap.php';
+require __DIR__ . '/db.php';
 
 use App\Api\InitData;
 use App\App;
@@ -35,7 +36,7 @@ final class ApiFake extends Api
 
 const TOKEN = '123456:TEST-TOKEN';
 $tg = new ApiFake();
-$app = App::boot(APP_ROOT, ['DB_PATH' => ':memory:', 'BOT_TOKEN' => TOKEN, 'BOT_USERNAME' => 'ledger_bot', 'ALLOWED_USERS' => '', 'API_DEV_TOKEN' => ''], $tg);
+$app = App::boot(APP_ROOT, [...testDb(), 'BOT_TOKEN' => TOKEN, 'BOT_USERNAME' => 'ledger_bot', 'ALLOWED_USERS' => '', 'API_DEV_TOKEN' => ''], $tg);
 $kernel = $app->api();
 
 $fails = 0;
@@ -153,10 +154,10 @@ $before = count($tg->sent);
 [$s, $r] = req(A, 'POST', '/export', ['contact_id' => $ali]);
 check($s === 200 && $tg->docExisted && !is_file((string)$tg->docPath), 'export sends file to the chat then deletes it');
 check(req(C, 'POST', '/export')[0] === 422, 'export with no data → friendly 422');
-$app2 = App::boot(APP_ROOT, ['DB_PATH' => ':memory:', 'BOT_TOKEN' => TOKEN, 'BOT_USERNAME' => 'x', 'ALLOWED_USERS' => '555'], new ApiFake());
+$app2 = App::boot(APP_ROOT, [...testDb(), 'BOT_TOKEN' => TOKEN, 'BOT_USERNAME' => 'x', 'ALLOWED_USERS' => '555'], new ApiFake());
 $r2 = $app2->api()->handle('GET', '/me', ['X-Init-Data' => initData(A)], [], '');
 check($r2->status === 403, 'ALLOWED_USERS blocks other users on the API too');
-$app3 = App::boot(APP_ROOT, ['DB_PATH' => ':memory:', 'BOT_TOKEN' => TOKEN, 'BOT_USERNAME' => 'x', 'API_DEV_TOKEN' => 'devsecret'], new ApiFake());
+$app3 = App::boot(APP_ROOT, [...testDb(), 'BOT_TOKEN' => TOKEN, 'BOT_USERNAME' => 'x', 'API_DEV_TOKEN' => 'devsecret'], new ApiFake());
 check($app3->api()->handle('GET', '/me', ['X-Dev-Auth' => 'devsecret:42'], [], '')->status === 200
     && $app3->api()->handle('GET', '/me', ['X-Dev-Auth' => 'wrong:42'], [], '')->status === 401, 'dev auth works only with the right secret');
 check(!is_file(\App\Core\Logger::$file) || filesize(\App\Core\Logger::$file) === 0, 'no exceptions logged' . (is_file(\App\Core\Logger::$file) ? ': ' . substr((string)file_get_contents(\App\Core\Logger::$file), 0, 300) : ''));

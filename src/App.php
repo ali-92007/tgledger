@@ -61,7 +61,7 @@ final class App
         $router = new Router();
 
         $di->set(Config::class, fn() => $cfg);
-        $di->set(Database::class, fn() => new Database($cfg->path((string)$cfg->get('DB_PATH', 'storage/ledger.sqlite'))));
+        $di->set(Database::class, fn() => self::database($cfg));
         $di->set(Api::class, fn() => $api ?? new Api((string)$cfg->get('BOT_TOKEN', '')));
         $di->set(EventBus::class, fn(Container $d) => new EventBus($d->get(Database::class)));
 
@@ -99,6 +99,28 @@ final class App
             $m->register($di, $router);
         }
         return $app;
+    }
+
+    /** DB_DRIVER=sqlite (default) or mariadb/mysql with DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASS[, DB_SOCKET]. */
+    public static function database(Config $cfg): Database
+    {
+        if (in_array(strtolower((string)$cfg->get('DB_DRIVER', 'sqlite')), ['mysql', 'mariadb'], true)) {
+            return new Database('', self::mysqlSettings($cfg));
+        }
+        return new Database($cfg->path((string)$cfg->get('DB_PATH', 'storage/ledger.sqlite')));
+    }
+
+    /** @return array{host:string,port:int,name:string,user:string,pass:string,socket:?string} */
+    public static function mysqlSettings(Config $cfg): array
+    {
+        return [
+            'host' => (string)$cfg->get('DB_HOST', '127.0.0.1'),
+            'port' => (int)$cfg->get('DB_PORT', '3306'),
+            'name' => (string)$cfg->get('DB_NAME', 'tgledger'),
+            'user' => (string)$cfg->get('DB_USER', 'root'),
+            'pass' => (string)$cfg->get('DB_PASS', ''),
+            'socket' => $cfg->get('DB_SOCKET'),
+        ];
     }
 
     /** Mini-app API kernel; every module implementing ApiProviderInterface contributes routes. */

@@ -9,7 +9,8 @@ final class Schema
     /** @return array<string,string> */
     public static function migrations(): array
     {
-        return ['core_001_init' => <<<'SQL'
+        return [
+            'core_001_init' => ['sqlite' => <<<'SQL'
 CREATE TABLE users (
     id INTEGER PRIMARY KEY,                 -- Telegram user id
     first_name TEXT NOT NULL DEFAULT '',
@@ -102,6 +103,235 @@ CREATE TABLE states (
 
 CREATE TABLE seen_updates (update_id INTEGER PRIMARY KEY);
 CREATE TABLE kv (k TEXT PRIMARY KEY, v TEXT);
-SQL];
+SQL, 'mysql' => self::mysqlInit()],
+            'core_002_settlements' => ['sqlite' => <<<'SQL'
+-- A settlement closes the current (open) period of one person's account: all open rows get settlement_id.
+CREATE TABLE settlements (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    contact_id INTEGER NOT NULL REFERENCES contacts(id),
+    title TEXT NOT NULL,
+    tx_count INTEGER NOT NULL DEFAULT 0,
+    total_add INTEGER NOT NULL DEFAULT 0,
+    total_sub INTEGER NOT NULL DEFAULT 0,
+    first_at INTEGER,
+    last_at INTEGER,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX ix_settle_contact ON settlements(contact_id, id);
+ALTER TABLE transactions ADD COLUMN settlement_id INTEGER;
+CREATE INDEX ix_tx_open ON transactions(contact_id, settlement_id);
+SQL, 'mysql' => <<<'SQL'
+CREATE TABLE settlements (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    contact_id BIGINT NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    tx_count INT NOT NULL DEFAULT 0,
+    total_add BIGINT NOT NULL DEFAULT 0,
+    total_sub BIGINT NOT NULL DEFAULT 0,
+    first_at BIGINT NULL,
+    last_at BIGINT NULL,
+    created_at BIGINT NOT NULL,
+    KEY ix_settle_contact (contact_id, id),
+    CONSTRAINT fk_settle_user FOREIGN KEY (user_id) REFERENCES users(id),
+    CONSTRAINT fk_settle_contact FOREIGN KEY (contact_id) REFERENCES contacts(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+ALTER TABLE transactions ADD COLUMN settlement_id BIGINT NULL;
+CREATE INDEX ix_tx_open ON transactions(contact_id, settlement_id);
+SQL],
+            'core_003_installments' => ['sqlite' => <<<'SQL'
+-- A plan = loan / cheque / debt. contact_id is optional: users can also track their own plans.
+-- direction: 'lent' = others owe me · 'borrowed' = I owe.
+CREATE TABLE plans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    contact_id INTEGER REFERENCES contacts(id),
+    kind TEXT NOT NULL DEFAULT 'loan',            -- loan | cheque | debt
+    direction TEXT NOT NULL DEFAULT 'lent',
+    title TEXT NOT NULL,
+    total INTEGER NOT NULL,
+    n_parts INTEGER NOT NULL,
+    remind_before INTEGER NOT NULL DEFAULT 1,     -- days before the due date to start reminding
+    shared INTEGER NOT NULL DEFAULT 1,            -- linked friend may see it
+    in_ledger INTEGER NOT NULL DEFAULT 0,         -- mirrored into the person's running account
+    ref_no TEXT,                                  -- cheque number etc.
+    note TEXT,
+    created_at INTEGER NOT NULL,
+    closed_at INTEGER,
+    cancelled_at INTEGER
+);
+CREATE INDEX ix_plans_user ON plans(user_id, id);
+CREATE INDEX ix_plans_contact ON plans(contact_id);
+
+CREATE TABLE installments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    plan_id INTEGER NOT NULL REFERENCES plans(id),
+    seq INTEGER NOT NULL,
+    due_date TEXT NOT NULL,                       -- Gregorian YYYY-MM-DD (Tehran calendar day)
+    amount INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',       -- pending | claimed | paid
+    claimed_by INTEGER,
+    claimed_at INTEGER,
+    paid_at INTEGER,
+    tx_id INTEGER,
+    last_reminded TEXT,
+    reminder_count INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX ix_inst_plan ON installments(plan_id, seq);
+CREATE INDEX ix_inst_due ON installments(status, due_date);
+SQL, 'mysql' => <<<'SQL'
+CREATE TABLE plans (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    contact_id BIGINT NULL,
+    kind VARCHAR(16) NOT NULL DEFAULT 'loan',
+    direction VARCHAR(16) NOT NULL DEFAULT 'lent',
+    title VARCHAR(200) NOT NULL,
+    total BIGINT NOT NULL,
+    n_parts INT NOT NULL,
+    remind_before INT NOT NULL DEFAULT 1,
+    shared TINYINT NOT NULL DEFAULT 1,
+    in_ledger TINYINT NOT NULL DEFAULT 0,
+    ref_no VARCHAR(100) NULL,
+    note TEXT NULL,
+    created_at BIGINT NOT NULL,
+    closed_at BIGINT NULL,
+    cancelled_at BIGINT NULL,
+    KEY ix_plans_user (user_id, id),
+    KEY ix_plans_contact (contact_id),
+    CONSTRAINT fk_plans_user FOREIGN KEY (user_id) REFERENCES users(id),
+    CONSTRAINT fk_plans_contact FOREIGN KEY (contact_id) REFERENCES contacts(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE installments (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    plan_id BIGINT NOT NULL,
+    seq INT NOT NULL,
+    due_date VARCHAR(10) NOT NULL,
+    amount BIGINT NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'pending',
+    claimed_by BIGINT NULL,
+    claimed_at BIGINT NULL,
+    paid_at BIGINT NULL,
+    tx_id BIGINT NULL,
+    last_reminded VARCHAR(10) NULL,
+    reminder_count INT NOT NULL DEFAULT 0,
+    KEY ix_inst_plan (plan_id, seq),
+    KEY ix_inst_due (status, due_date),
+    CONSTRAINT fk_inst_plan FOREIGN KEY (plan_id) REFERENCES plans(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+SQL],
+        ];
+    }
+
+    /** MariaDB flavour of core_001 (same tables; BIGINT ids, VARCHAR keys, generated column for the partial unique index). */
+    private static function mysqlInit(): string
+    {
+        return <<<'SQL'
+CREATE TABLE users (
+    id BIGINT PRIMARY KEY,
+    first_name VARCHAR(255) NOT NULL DEFAULT '',
+    last_name VARCHAR(255) NOT NULL DEFAULT '',
+    username VARCHAR(64) NULL,
+    started TINYINT NOT NULL DEFAULT 0,
+    onboarded TINYINT NOT NULL DEFAULT 0,
+    invited TINYINT NOT NULL DEFAULT 0,
+    plan VARCHAR(32) NOT NULL DEFAULT 'free',
+    plan_expires_at BIGINT NULL,
+    created_at BIGINT NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE contacts (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    name_norm VARCHAR(191) NOT NULL,
+    note TEXT NULL,
+    linked_user_id BIGINT NULL,
+    notify TINYINT NOT NULL DEFAULT 1,
+    archived_at BIGINT NULL,
+    created_at BIGINT NOT NULL,
+    active_norm VARCHAR(191) AS (IF(archived_at IS NULL, name_norm, NULL)) STORED,
+    UNIQUE KEY ux_contacts_name (user_id, active_norm),
+    KEY ix_contacts_linked (linked_user_id),
+    CONSTRAINT fk_contacts_user FOREIGN KEY (user_id) REFERENCES users(id),
+    CONSTRAINT fk_contacts_linked FOREIGN KEY (linked_user_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE transactions (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    contact_id BIGINT NOT NULL,
+    type VARCHAR(8) NOT NULL,
+    delta BIGINT NOT NULL,
+    reason TEXT NULL,
+    source VARCHAR(32) NOT NULL DEFAULT 'manual',
+    claim_id BIGINT NULL,
+    ref_type VARCHAR(32) NULL,
+    ref_id BIGINT NULL,
+    created_by BIGINT NULL,
+    created_at BIGINT NOT NULL,
+    voided_at BIGINT NULL,
+    KEY ix_tx_contact (contact_id, id),
+    KEY ix_tx_user (user_id, id),
+    CONSTRAINT chk_tx_type CHECK (type IN ('add','sub')),
+    CONSTRAINT fk_tx_user FOREIGN KEY (user_id) REFERENCES users(id),
+    CONSTRAINT fk_tx_contact FOREIGN KEY (contact_id) REFERENCES contacts(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE claims (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    claimant_id BIGINT NOT NULL,
+    owner_id BIGINT NOT NULL,
+    contact_id BIGINT NOT NULL,
+    type VARCHAR(8) NOT NULL DEFAULT 'sub',
+    amount BIGINT NOT NULL,
+    reason TEXT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'pending',
+    tx_id BIGINT NULL,
+    created_at BIGINT NOT NULL,
+    resolved_at BIGINT NULL,
+    KEY ix_claims_owner (owner_id, status),
+    CONSTRAINT fk_claims_claimant FOREIGN KEY (claimant_id) REFERENCES users(id),
+    CONSTRAINT fk_claims_owner FOREIGN KEY (owner_id) REFERENCES users(id),
+    CONSTRAINT fk_claims_contact FOREIGN KEY (contact_id) REFERENCES contacts(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE invites (
+    token VARCHAR(64) PRIMARY KEY,
+    owner_id BIGINT NOT NULL,
+    contact_id BIGINT NOT NULL,
+    created_at BIGINT NOT NULL,
+    expires_at BIGINT NOT NULL,
+    used_by BIGINT NULL,
+    used_at BIGINT NULL,
+    CONSTRAINT fk_inv_owner FOREIGN KEY (owner_id) REFERENCES users(id),
+    CONSTRAINT fk_inv_contact FOREIGN KEY (contact_id) REFERENCES contacts(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE bindings (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    chat_id BIGINT NOT NULL,
+    thread_id BIGINT NOT NULL DEFAULT 0,
+    title VARCHAR(255) NULL,
+    created_at BIGINT NOT NULL,
+    UNIQUE KEY ux_bind (user_id, chat_id, thread_id),
+    CONSTRAINT fk_bind_user FOREIGN KEY (user_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE states (
+    user_id BIGINT NOT NULL,
+    chat_id BIGINT NOT NULL,
+    name VARCHAR(64) NOT NULL,
+    data MEDIUMTEXT NOT NULL,
+    expires_at BIGINT NOT NULL,
+    PRIMARY KEY (user_id, chat_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE seen_updates (update_id BIGINT PRIMARY KEY) ENGINE=InnoDB;
+CREATE TABLE kv (k VARCHAR(128) PRIMARY KEY, v TEXT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+SQL;
     }
 }

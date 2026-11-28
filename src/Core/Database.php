@@ -6,7 +6,11 @@ namespace App\Core;
 use PDO;
 use PDOStatement;
 
-/** Thin PDO/SQLite wrapper with nested transactions and after-commit hooks. */
+/**
+ * Thin PDO wrapper (SQLite or MariaDB/MySQL) with nested transactions and after-commit hooks.
+ * Application SQL is written once in the SQLite flavour; for MariaDB the few differing constructs
+ * (INSERT OR IGNORE, ON CONFLICT ... DO UPDATE, ...) are translated in translate().
+ */
 final class Database
 {
     public readonly PDO $pdo;
@@ -14,8 +18,32 @@ final class Database
     /** @var list<callable> */
     private array $afterCommit = [];
 
-    public function __construct(string $path)
+    public readonly string $driver;
+    /** @var array<string,string> */
+    private array $translated = [];
+
+    /**
+     * @param string $path SQLite file (or ':memory:'); ignored when $mysql is given
+     * @param array{host:string,port?:int,name:string,user:string,pass:string,socket?:?string}|null $mysql
+     */
+    public function __construct(string $path, ?array $mysql = null)
     {
+        if ($mysql !== null) {
+            $this->driver = 'mysql';
+            $dsn = isset($mysql['socket']) && $mysql['socket']
+                ? "mysql:unix_socket={$mysql['socket']};dbname={$mysql['name']};charset=utf8mb4"
+                : "mysql:host={$mysql['host']};port=" . ($mysql['port'] ?? 3306) . ";dbname={$mysql['name']};charset=utf8mb4";
+            $this->pdo = new PDO($dsn, $mysql['user'], $mysql['pass'], [
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+                PDO::ATTR_EMULATE_PREPARES => false,
+                PDO::MYSQL_ATTR_FOUND_ROWS => true,   // rowCount() = matched rows, same as SQLite
+                PDO::MYSQL_ATTR_INIT_COMMAND => "SET NAMES utf8mb4, time_zone = '+00:00', "
+                    . "sql_mode = 'STRICT_TRANS_TABLES,NO_BACKSLASH_ESCAPES,NO_ENGINE_SUBSTITUTION'",
+            ]);
+            return;
+        }
+        $this->driver = 'sqlite';
         if ($path !== ':memory:') {
             @mkdir(dirname($path), 0775, true);
         }
@@ -31,10 +59,32 @@ final class Database
         }
     }
 
+    public function isMysql(): bool
+    {
+        return $this->driver === 'mysql';
+    }
+
+    /** SQLite-flavoured SQL → MariaDB. Unchanged for SQLite. */
+    public function translate(string $sql): string
+    {
+        if ($this->driver !== 'mysql') {
+            return $sql;
+        }
+        return $this->translated[$sql] ??= (function () use ($sql): string {
+            $q = preg_replace(
+                ['/\bINSERT OR IGNORE INTO\b/', '/\bINSERT OR REPLACE INTO\b/', '/\bUPDATE OR IGNORE\b/'],
+                ['INSERT IGNORE INTO', 'REPLACE INTO', 'UPDATE IGNORE'],
+                $sql
+            );
+            $q = preg_replace('/ON CONFLICT\s*\([^)]*\)\s*DO UPDATE SET/i', 'ON DUPLICATE KEY UPDATE', $q);
+            return preg_replace('/\bexcluded\.(\w+)/', 'VALUES($1)', $q);
+        })();
+    }
+
     /** @param array<int|string, mixed> $params */
     public function run(string $sql, array $params = []): PDOStatement
     {
-        $st = $this->pdo->prepare($sql);
+        $st = $this->pdo->prepare($this->translate($sql));
         $st->execute($params);
         return $st;
     }
@@ -102,7 +152,7 @@ final class Database
             }
         }
 
-        $this->pdo->exec('BEGIN IMMEDIATE');
+        $this->pdo->exec($this->isMysql() ? 'START TRANSACTION' : 'BEGIN IMMEDIATE');
         $this->depth = 1;
         try {
             $result = $fn($this);

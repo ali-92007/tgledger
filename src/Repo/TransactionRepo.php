@@ -74,7 +74,7 @@ final class TransactionRepo
                        SUM(t.delta) OVER (PARTITION BY t.contact_id ORDER BY t.id) AS running
                   FROM transactions t JOIN contacts c ON c.id = t.contact_id
                  WHERE t.user_id = ? AND t.voided_at IS NULL" . ($contactId ? ' AND t.contact_id = ?' : '') . "
-             ) ORDER BY id DESC LIMIT {$limit} OFFSET {$offset}",
+             ) AS q ORDER BY id DESC LIMIT {$limit} OFFSET {$offset}",
             $contactId ? [$userId, $contactId] : [$userId]
         );
     }
@@ -100,7 +100,7 @@ final class TransactionRepo
                        SUM(t.delta) OVER (PARTITION BY t.contact_id ORDER BY t.id) AS running
                   FROM transactions t JOIN contacts c ON c.id = t.contact_id
                  WHERE t.contact_id = ? AND t.voided_at IS NULL
-             ) WHERE linked_user_id = ? AND archived_at IS NULL ORDER BY id DESC LIMIT {$limit} OFFSET {$offset}",
+             ) AS q WHERE linked_user_id = ? AND archived_at IS NULL ORDER BY id DESC LIMIT {$limit} OFFSET {$offset}",
             [$contactId, $friendId]
         );
     }

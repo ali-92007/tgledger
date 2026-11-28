@@ -6,6 +6,7 @@ declare(strict_types=1);
  *   php tests/smoke.php
  */
 require __DIR__ . '/../bootstrap.php';
+require __DIR__ . '/db.php';
 
 use App\App;
 use App\Service\LedgerService;
@@ -81,7 +82,7 @@ final class FakeApi extends Api
 }
 
 $api = new FakeApi();
-$app = App::boot(APP_ROOT, ['DB_PATH' => ':memory:', 'BOT_USERNAME' => 'ledger_bot', 'ALLOWED_USERS' => '', 'WEBHOOK_SECRET' => '', 'WEBAPP_URL' => 'https://example.com/app/'], $api);
+$app = App::boot(APP_ROOT, [...testDb(), 'BOT_USERNAME' => 'ledger_bot', 'ALLOWED_USERS' => '', 'WEBHOOK_SECRET' => '', 'WEBAPP_URL' => 'https://example.com/app/'], $api);
 $ledger = $app->di->get(LedgerService::class);
 
 $fails = 0;
