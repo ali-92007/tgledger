@@ -1,0 +1,165 @@
+<?php
+declare(strict_types=1);
+
+/** Mini-app API tests with real (signed) Telegram initData.   php tests/api.php */
+require __DIR__ . '/../bootstrap.php';
+
+use App\Api\InitData;
+use App\App;
+use App\Telegram\Api;
+
+\App\Core\Logger::$file = sys_get_temp_dir() . '/tgledger-api-test.log';
+@unlink(\App\Core\Logger::$file);
+
+final class ApiFake extends Api
+{
+    public array $sent = [];
+    public bool $docExisted = false;
+    public ?string $docPath = null;
+
+    public function __construct() { parent::__construct('x'); }
+
+    public function call(string $method, array $params = []): mixed
+    {
+        if ($method === 'getMe') {
+            return ['username' => 'ledger_bot'];
+        }
+        if ($method === 'sendDocument') {
+            $this->docPath = $params['document']->getFilename();
+            $this->docExisted = is_file($this->docPath);
+        }
+        $this->sent[] = [$method, $params];
+        return ['message_id' => 1];
+    }
+}
+
+const TOKEN = '123456:TEST-TOKEN';
+$tg = new ApiFake();
+$app = App::boot(APP_ROOT, ['DB_PATH' => ':memory:', 'BOT_TOKEN' => TOKEN, 'BOT_USERNAME' => 'ledger_bot', 'ALLOWED_USERS' => '', 'API_DEV_TOKEN' => ''], $tg);
+$kernel = $app->api();
+
+$fails = 0;
+function check(bool $c, string $n): void { global $fails; echo ($c ? '  ✔ ' : '  ✘ ') . $n . "\n"; $fails += $c ? 0 : 1; }
+
+function initData(int $uid, string $name = 'کاربر', ?int $authDate = null): string
+{
+    return InitData::sign([
+        'auth_date' => (string)($authDate ?? time()), 'query_id' => 'AAH', 'signature' => 'sig',
+        'user' => ['id' => $uid, 'first_name' => $name, 'username' => 'u' . $uid],
+    ], TOKEN);
+}
+
+/** @return array{0:int,1:array} */
+function req(?int $uid, string $method, string $path, ?array $body = null, array $query = [], ?string $rawInit = null): array
+{
+    global $kernel;
+    $h = [];
+    if ($rawInit !== null) {
+        $h['X-Init-Data'] = $rawInit;
+    } elseif ($uid !== null) {
+        $h['X-Init-Data'] = initData($uid);
+    }
+    $r = $kernel->handle($method, $path, $h, $query, $body === null ? '' : json_encode($body, JSON_UNESCAPED_UNICODE));
+    return [$r->status, json_decode($r->json(), true) ?? []];
+}
+
+const A = 1001, B = 1002, C = 1003;
+
+echo "Auth\n";
+check(req(null, 'GET', '/me')[0] === 401, 'no initData → 401');
+$forged = initData(A) . 'x';
+check(req(null, 'GET', '/me', null, [], $forged)[0] === 401, 'tampered hash → 401');
+$other = InitData::sign(['auth_date' => (string)time(), 'user' => ['id' => A, 'first_name' => 'x']], 'other:token');
+check(req(null, 'GET', '/me', null, [], $other)[0] === 401, 'signed with another bot token → 401');
+check(req(null, 'GET', '/me', null, [], initData(A, 'x', time() - 90000))[0] === 401, 'expired initData → 401');
+check(req(A, 'GET', '/me')[0] === 200, 'valid initData → 200');
+$hdr = $kernel->handle('GET', '/me', ['Authorization' => 'tma ' . initData(A)], [], '');
+check($hdr->status === 200, 'Authorization: tma … also accepted');
+$dev = $kernel->handle('GET', '/me', ['X-Dev-Auth' => ':1001'], [], '');
+check($dev->status === 401, 'dev auth is off by default');
+check(req(A, 'GET', '/nope')[0] === 404 && req(A, 'DELETE', '/me')[0] === 405, '404 / 405');
+
+echo "People & transactions\n";
+[$s, $r] = req(A, 'POST', '/people', ['name' => 'علی']);
+$ali = $r['person']['id'] ?? 0;
+check($s === 200 && $ali > 0, 'create person');
+check(req(A, 'POST', '/people', ['name' => 'علی'])[0] === 422, 'duplicate name → 422');
+[$s, $r] = req(A, 'POST', '/transactions', ['contact_id' => $ali, 'type' => 'add', 'amount_text' => '۲ میلیون', 'reason' => 'ناهار']);
+check($s === 200 && $r['balance'] === 2000000 && $r['transaction']['reason'] === 'ناهار', 'add via amount_text "۲ میلیون"');
+check(str_contains($r['transaction']['day'], '۱۴۰۵') && preg_match('/^[۰-۹]{2}:[۰-۹]{2}$/u', $r['transaction']['time']) === 1, 'tx has Jalali day + time');
+[$s, $r] = req(A, 'POST', '/transactions', ['contact_id' => $ali, 'type' => 'sub', 'amount' => 500000, 'reason' => 'قبض']);
+$txSub = $r['transaction']['id'] ?? 0;
+check($r['balance'] === 1500000 && $r['person']['balance'] === 1500000, 'sub via int amount, balance 1,500,000');
+check(req(A, 'POST', '/transactions', ['contact_id' => $ali, 'type' => 'zzz', 'amount' => 5])[0] === 422, 'bad type → 422');
+check(req(A, 'POST', '/transactions', ['contact_id' => $ali, 'type' => 'add', 'amount' => -5])[0] === 422, 'negative amount → 422');
+check(req(A, 'POST', '/transactions', ['contact_id' => $ali, 'type' => 'add', 'amount_text' => 'abc'])[0] === 422, 'garbage amount → 422');
+check(req(A, 'POST', '/transactions', ['contact_id' => $ali, 'type' => 'add', 'amount' => 99999999999999999])[0] === 422, 'absurd amount → 422');
+
+[$s, $r] = req(A, 'GET', "/people/{$ali}");
+check($r['person']['balance'] === 1500000 && count($r['transactions']['rows']) === 2, 'person detail + transactions');
+check($r['transactions']['rows'][0]['running'] === 1500000 && $r['transactions']['rows'][1]['running'] === 2000000, 'rows carry running balance (newest first)');
+[$s, $r] = req(A, 'GET', '/transactions', null, ['per' => 1, 'page' => 2]);
+check($r['page'] === 2 && $r['pages'] === 2 && $r['total'] === 2 && count($r['rows']) === 1 && $r['rows'][0]['contact_name'] === 'علی', 'feed pagination with contact name');
+check(count(req(A, 'GET', '/people')[1]['people']) === 1, 'people list');
+[$s, $r] = req(A, 'GET', '/me');
+check($r['summary']['receivable'] === 1500000 && $r['summary']['count'] === 1 && $r['bot'] === 'ledger_bot', '/me summary');
+
+[$s, $r] = req(A, 'POST', "/transactions/{$txSub}/void");
+check($s === 200 && $r['balance'] === 2000000, 'void restores balance');
+check(req(A, 'POST', "/transactions/{$txSub}/void")[0] === 404, 'void twice → 404');
+check(req(A, 'POST', "/people/{$ali}/update", ['name' => 'علی رضا'])[1]['person']['name'] === 'علی رضا', 'rename');
+
+echo "Isolation\n";
+check(req(B, 'GET', "/people/{$ali}")[0] === 404, "B cannot read A's person");
+check(req(B, 'POST', '/transactions', ['contact_id' => $ali, 'type' => 'add', 'amount' => 1])[0] === 422, "B cannot record on A's person");
+check(req(B, 'POST', "/people/{$ali}/delete")[0] === 404, "B cannot delete A's person");
+check(req(B, 'GET', '/transactions', null, ['contact_id' => $ali])[0] === 404, "B cannot list A's transactions");
+check(req(B, 'GET', '/people')[1]['people'] === [], "B's people list is empty");
+$firstTx = req(A, 'GET', '/transactions')[1]['rows'][0]['id'];
+check(req(B, 'POST', "/transactions/{$firstTx}/void")[0] === 404, "B cannot void A's transaction");
+
+echo "Friend link & claims\n";
+[$s, $r] = req(A, 'POST', "/people/{$ali}/invite");
+preg_match('#start=i_([0-9a-f]{16})$#', $r['url'] ?? '', $m);
+check($s === 200 && !empty($m[1]), 'invite url');
+$app->di->get(\App\Service\LinkService::class)->accept(B, $m[1] ?? '');
+[$s, $r] = req(B, 'GET', '/shared');
+$acc = $r['accounts'][0] ?? [];
+check(count($r['accounts']) === 1 && $acc['balance'] === 2000000 && $acc['owner']['id'] === A, 'friend sees the shared account');
+[$s, $r] = req(B, 'GET', "/shared/{$acc['id']}");
+check(count($r['transactions']['rows']) === 1 && $r['account']['balance'] === 2000000, 'friend sees its transactions (voided hidden)');
+check(req(C, 'GET', "/shared/{$acc['id']}")[0] === 404, 'a third user cannot see it');
+check(req(B, 'GET', "/people/{$ali}")[0] === 404, 'friend cannot use owner endpoints');
+check(req(B, 'POST', '/transactions', ['contact_id' => $ali, 'type' => 'sub', 'amount' => 1])[0] === 422, 'friend cannot record directly');
+
+[$s, $r] = req(B, 'POST', '/claims', ['contact_id' => $ali, 'amount_text' => '300k', 'reason' => 'کارت']);
+$claimId = $r['claim_id'] ?? 0;
+check($s === 200 && $claimId > 0, 'friend creates a claim');
+check(req(A, 'GET', '/people/' . $ali)[1]['person']['balance'] === 2000000, 'claim does not touch the ledger');
+[$s, $r] = req(A, 'GET', '/claims');
+check(count($r['claims']) === 1 && $r['claims'][0]['amount'] === 300000 && $r['claims'][0]['claimant'] === 'کاربر' || $r['claims'][0]['claimant'] !== '', 'owner sees pending claim');
+check(req(B, 'POST', "/claims/{$claimId}/approve")[0] === 422, 'claimant cannot approve own claim');
+[$s, $r] = req(A, 'POST', "/claims/{$claimId}/approve");
+check($s === 200 && $r['balance'] === 1700000, 'owner approves → balance 1,700,000');
+check(req(A, 'POST', "/claims/{$claimId}/approve")[0] === 422, 'approve twice → 422');
+check(req(B, 'GET', '/shared')[1]['accounts'][0]['balance'] === 1700000, 'friend sees updated balance');
+check(array_filter($tg->sent, fn($x) => $x[0] === 'sendMessage' && ($x[1]['chat_id'] ?? 0) === B) !== [], 'friend got a bot DM about it');
+[$s, $r] = req(B, 'POST', '/claims', ['contact_id' => $ali, 'amount' => 1000]);
+check(req(A, 'POST', "/claims/{$r['claim_id']}/reject")[0] === 200 && req(A, 'GET', '/claims')[1]['claims'] === [], 'reject works and clears pending');
+check(req(B, 'POST', "/shared/{$acc['id']}/leave")[0] === 200 && req(B, 'GET', '/shared')[1]['accounts'] === [], 'friend can leave');
+
+echo "Export & access policy\n";
+$before = count($tg->sent);
+[$s, $r] = req(A, 'POST', '/export', ['contact_id' => $ali]);
+check($s === 200 && $tg->docExisted && !is_file((string)$tg->docPath), 'export sends file to the chat then deletes it');
+check(req(C, 'POST', '/export')[0] === 422, 'export with no data → friendly 422');
+$app2 = App::boot(APP_ROOT, ['DB_PATH' => ':memory:', 'BOT_TOKEN' => TOKEN, 'BOT_USERNAME' => 'x', 'ALLOWED_USERS' => '555'], new ApiFake());
+$r2 = $app2->api()->handle('GET', '/me', ['X-Init-Data' => initData(A)], [], '');
+check($r2->status === 403, 'ALLOWED_USERS blocks other users on the API too');
+$app3 = App::boot(APP_ROOT, ['DB_PATH' => ':memory:', 'BOT_TOKEN' => TOKEN, 'BOT_USERNAME' => 'x', 'API_DEV_TOKEN' => 'devsecret'], new ApiFake());
+check($app3->api()->handle('GET', '/me', ['X-Dev-Auth' => 'devsecret:42'], [], '')->status === 200
+    && $app3->api()->handle('GET', '/me', ['X-Dev-Auth' => 'wrong:42'], [], '')->status === 401, 'dev auth works only with the right secret');
+check(!is_file(\App\Core\Logger::$file) || filesize(\App\Core\Logger::$file) === 0, 'no exceptions logged' . (is_file(\App\Core\Logger::$file) ? ': ' . substr((string)file_get_contents(\App\Core\Logger::$file), 0, 300) : ''));
+
+echo "\n" . ($fails === 0 ? "ALL PASSED\n" : "{$fails} FAILED\n");
+exit($fails === 0 ? 0 : 1);

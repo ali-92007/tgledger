@@ -40,4 +40,9 @@ $api->call('setMyCommands', ['commands' => [
     ['command' => 'help', 'description' => 'راهنما'],
 ]]);
 
+if ($webapp = $cfg->get('WEBAPP_URL')) {
+    $api->call('setChatMenuButton', ['menu_button' => ['type' => 'web_app', 'text' => 'دفتر', 'web_app' => ['url' => $webapp]]]);
+    echo "Mini app menu button set to {$webapp}\n";
+}
+
 echo "Webhook set to {$url}\n";

@@ -16,6 +16,7 @@ final class HomeHandler extends BaseHandler
         $r->command(['start', 'menu'], [$this, 'start']);
         $r->command('help', fn(Ctx $c) => $this->help($c));
         $r->command('cancel', [$this, 'cancel']);
+        $r->command(['app', 'panel'], [$this, 'app']);
         $r->command(['summary', 'sum'], fn(Ctx $c) => $this->summary($c));
         $r->callback('m:home', fn(Ctx $c) => $this->home($c));
         $r->callback('m:help', fn(Ctx $c) => $this->help($c));
@@ -62,12 +63,24 @@ final class HomeHandler extends BaseHandler
         );
     }
 
+    public function app(Ctx $c): void
+    {
+        $btn = $this->menu()->appButton($c->isPrivate);
+        if ($btn === null) {
+            $c->reply($c->isPrivate
+                ? 'مینی‌اپ هنوز فعال نشده است (WEBAPP_URL در .env تنظیم نشده).'
+                : 'مینی‌اپ را در پیوی ربات باز کن: /app');
+            return;
+        }
+        $c->reply('📱 دفتر حساب با ظاهر کامل: ثبت سریع، صورت‌حساب، تاییدیه‌ها و حساب‌های مشترک.', Kb::inline([[$btn]]));
+    }
+
     public function home(Ctx $c): void
     {
         $this->users()->setOnboarded($c->userId);
         $c->edit(
             $this->menu()->homeText($c->userId, $c->displayName()),
-            $this->menu()->homeKeyboard($c->userId)
+            $this->menu()->homeKeyboard($c->userId, $c->isPrivate)
         );
     }
 

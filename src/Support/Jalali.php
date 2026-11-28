@@ -31,6 +31,22 @@ final class Jalali
         return [$jy, $jm, $jd];
     }
 
+    private const MONTHS = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'];
+
+    /** "۶ آذر ۱۴۰۵" */
+    public static function long(int $ts): string
+    {
+        $d = (new \DateTimeImmutable('@' . $ts))->setTimezone(new \DateTimeZone('Asia/Tehran'));
+        [$y, $m, $dd] = self::fromGregorian((int)$d->format('Y'), (int)$d->format('n'), (int)$d->format('j'));
+        return Fa::digits($dd . ' ' . self::MONTHS[$m - 1] . ' ' . $y);
+    }
+
+    public static function time(int $ts): string
+    {
+        $d = (new \DateTimeImmutable('@' . $ts))->setTimezone(new \DateTimeZone('Asia/Tehran'));
+        return Fa::digits($d->format('H:i'));
+    }
+
     public static function date(int $ts): string
     {
         $d = (new \DateTimeImmutable('@' . $ts))->setTimezone(new \DateTimeZone('Asia/Tehran'));

@@ -42,7 +42,7 @@ final class GroupHandler extends BaseHandler
             '✅ این ' . ($c->threadId > 0 ? 'تاپیک' : 'گروه') . ' برای حساب‌کتاب <b>' . Text::e($c->displayName()) . "</b> فعال شد.\n"
             . "هر عضوی که خودش هم /setgroup بزند، دفتر جداگانه‌ی خودش را دارد؛ دفترها کاملاً از هم جدا هستند.\n\n"
             . $this->menu()->homeText($c->userId, $c->displayName()),
-            $this->withStartButton($this->menu()->homeKeyboard($c->userId), $started)
+            $this->withStartButton($this->menu()->homeKeyboard($c->userId, false), $started)
         );
         if ($started) {
             $this->notifier()->send($c->userId, '🏠 گروه «' . Text::e($title) . '» به دفتر تو وصل شد. می‌توانی همان‌جا /start بزنی یا همین‌جا هم ادامه بدهی.');

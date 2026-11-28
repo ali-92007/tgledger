@@ -1,0 +1,334 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Modules\Core;
+
+use App\Api\ApiContext;
+use App\Api\ApiException;
+use App\Api\ApiRouter;
+use App\Core\Container;
+use App\Repo\ClaimRepo;
+use App\Repo\ContactRepo;
+use App\Repo\TransactionRepo;
+use App\Repo\UserRepo;
+use App\Service\BotInfo;
+use App\Service\ClaimService;
+use App\Service\ExportService;
+use App\Service\LedgerService;
+use App\Service\LinkService;
+use App\Support\Jalali;
+use App\Support\Money;
+use App\Support\UserError;
+use App\Telegram\Api as TelegramApi;
+use App\Telegram\TelegramException;
+
+/**
+ * Mini-app endpoints for the Core module. Thin: everything goes through the same services the bot uses,
+ * so rules (ownership, limits, events/notifications) are identical on both channels.
+ */
+final class CoreApi
+{
+    public function __construct(private Container $di)
+    {
+    }
+
+    public function register(ApiRouter $r): void
+    {
+        $r->get('/me', [$this, 'me']);
+
+        $r->get('/people', [$this, 'people']);
+        $r->post('/people', [$this, 'createPerson']);
+        $r->get('/people/{id}', [$this, 'personDetail']);
+        $r->post('/people/{id}/update', [$this, 'updatePerson']);
+        $r->post('/people/{id}/delete', [$this, 'deletePerson']);
+        $r->post('/people/{id}/invite', [$this, 'invite']);
+        $r->post('/people/{id}/unlink', [$this, 'unlink']);
+
+        $r->get('/transactions', [$this, 'transactions']);
+        $r->post('/transactions', [$this, 'createTransaction']);
+        $r->post('/transactions/{id}/void', [$this, 'voidTransaction']);
+
+        $r->get('/shared', [$this, 'shared']);
+        $r->get('/shared/{id}', [$this, 'sharedDetail']);
+        $r->post('/shared/{id}/leave', [$this, 'leave']);
+
+        $r->get('/claims', [$this, 'claims']);
+        $r->post('/claims', [$this, 'createClaim']);
+        $r->post('/claims/{id}/approve', [$this, 'approveClaim']);
+        $r->post('/claims/{id}/reject', [$this, 'rejectClaim']);
+
+        $r->post('/export', [$this, 'export']);
+    }
+
+    // ---- shortcuts ---------------------------------------------------------------------------
+
+    private function users(): UserRepo { return $this->di->get(UserRepo::class); }
+    private function contacts(): ContactRepo { return $this->di->get(ContactRepo::class); }
+    private function ledger(): LedgerService { return $this->di->get(LedgerService::class); }
+    private function claimRepo(): ClaimRepo { return $this->di->get(ClaimRepo::class); }
+
+    // ---- serializers (the JSON contract the frontend relies on) --------------------------------
+
+    /** @param array<string,mixed> $p */
+    private function person(array $p, ?int $balance = null): array
+    {
+        $linkedName = null;
+        if ($p['linked_user_id'] !== null) {
+            $linkedName = UserRepo::displayName($this->users()->find((int)$p['linked_user_id']));
+        }
+        return [
+            'id' => (int)$p['id'],
+            'name' => (string)$p['name'],
+            'balance' => $balance ?? (int)($p['balance'] ?? 0),
+            'tx_count' => (int)($p['tx_count'] ?? 0),
+            'linked' => $p['linked_user_id'] !== null,
+            'linked_name' => $linkedName,
+            'notify' => (bool)$p['notify'],
+        ];
+    }
+
+    /** @param array<string,mixed> $t */
+    private function tx(array $t): array
+    {
+        $ts = (int)$t['created_at'];
+        return [
+            'id' => (int)$t['id'],
+            'type' => (string)$t['type'],
+            'delta' => (int)$t['delta'],
+            'amount' => abs((int)$t['delta']),
+            'reason' => $t['reason'] !== null ? (string)$t['reason'] : null,
+            'source' => (string)($t['source'] ?? 'manual'),
+            'running' => isset($t['running']) ? (int)$t['running'] : null,
+            'contact_id' => (int)$t['contact_id'],
+            'contact_name' => (string)($t['contact_name'] ?? ''),
+            'created_at' => $ts,
+            'day' => Jalali::long($ts),
+            'date' => Jalali::date($ts),
+            'time' => Jalali::time($ts),
+        ];
+    }
+
+    /** @param array{rows:list<array<string,mixed>>,page:int,pages:int,total:int} $page */
+    private function txPage(array $page): array
+    {
+        return [
+            'rows' => array_map([$this, 'tx'], $page['rows']),
+            'page' => $page['page'], 'pages' => $page['pages'], 'total' => $page['total'],
+        ];
+    }
+
+    private function amount(ApiContext $c): int
+    {
+        if ($c->has('amount') && is_numeric($c->body['amount'] ?? null)) {
+            return (int)$c->body['amount'];
+        }
+        $text = $c->str('amount_text');
+        $v = $text !== '' ? Money::parse($text) : null;
+        return $v ?? throw new UserError('مبلغ نامعتبر است.');
+    }
+
+    private function ownedPerson(ApiContext $c, ?int $id = null): array
+    {
+        return $this->contacts()->find($c->userId(), $id ?? $c->id()) ?? throw new ApiException('این شخص پیدا نشد.', 404);
+    }
+
+    // ---- handlers ----------------------------------------------------------------------------
+
+    public function me(ApiContext $c): array
+    {
+        $s = $this->ledger()->summary($c->userId());
+        return [
+            'user' => [
+                'id' => $c->userId(),
+                'name' => UserRepo::displayName($c->user),
+                'username' => $c->user['username'],
+                'plan' => $c->user['plan'],
+            ],
+            'summary' => ['receivable' => $s['receivable'], 'payable' => $s['payable'], 'net' => $s['net'], 'count' => count($s['people'])],
+            'pending' => $this->claimRepo()->pendingCount($c->userId()),
+            'shared' => count($this->contacts()->sharedFor($c->userId())),
+            'bot' => $this->di->get(BotInfo::class)->username(),
+        ];
+    }
+
+    public function people(ApiContext $c): array
+    {
+        return ['people' => array_map([$this, 'person'], $this->contacts()->listWithBalance($c->userId()))];
+    }
+
+    public function createPerson(ApiContext $c): array
+    {
+        $p = $this->contacts()->create($c->userId(), $c->str('name'));
+        return ['person' => $this->person($p, 0)];
+    }
+
+    /** GET /people/{id} */
+    public function personDetail(ApiContext $c): array
+    {
+        $p = $this->ownedPerson($c);
+        $page = $this->ledger()->statementPage($c->userId(), (int)$p['id'], $c->int('page', 1, 1), $c->int('per', 20, 1, 50));
+        return [
+            'person' => $this->person($p, $this->ledger()->balance((int)$p['id'])),
+            'transactions' => $this->txPage($page),
+        ];
+    }
+
+    public function updatePerson(ApiContext $c): array
+    {
+        $p = $this->ownedPerson($c);
+        if ($c->has('name')) {
+            $this->contacts()->rename($c->userId(), (int)$p['id'], $c->str('name'));
+        }
+        if ($c->has('notify')) {
+            $this->contacts()->setNotify($c->userId(), (int)$p['id'], (bool)($c->body['notify'] ?? false));
+        }
+        $p = $this->ownedPerson($c);
+        return ['person' => $this->person($p, $this->ledger()->balance((int)$p['id']))];
+    }
+
+    public function deletePerson(ApiContext $c): array
+    {
+        $this->contacts()->archive($c->userId(), (int)$this->ownedPerson($c)['id']);
+        return ['ok' => true];
+    }
+
+    public function invite(ApiContext $c): array
+    {
+        $token = $this->di->get(LinkService::class)->createInvite($c->userId(), (int)$this->ownedPerson($c)['id']);
+        return ['url' => $this->di->get(BotInfo::class)->link('i_' . $token)];
+    }
+
+    public function unlink(ApiContext $c): array
+    {
+        $this->contacts()->unlinkByOwner($c->userId(), (int)$this->ownedPerson($c)['id']);
+        return ['ok' => true];
+    }
+
+    public function transactions(ApiContext $c): array
+    {
+        $cid = $c->int('contact_id', 0, 0);
+        if ($cid > 0) {
+            $this->ownedPerson($c, $cid);
+        }
+        return $this->txPage($this->ledger()->statementPage($c->userId(), $cid ?: null, $c->int('page', 1, 1), $c->int('per', 20, 1, 50)));
+    }
+
+    public function createTransaction(ApiContext $c): array
+    {
+        $type = $c->str('type');
+        if (!in_array($type, ['add', 'sub'], true)) {
+            throw new UserError('نوع تراکنش باید add یا sub باشد.');
+        }
+        $res = $this->ledger()->record($c->userId(), $c->int('contact_id'), $type, $this->amount($c), $c->str('reason') ?: null);
+        $row = $this->di->get(TransactionRepo::class)->findOwned($c->userId(), $res['id']);
+        return [
+            'transaction' => $this->tx($row ?? []),
+            'balance' => $res['balance'],
+            'person' => $this->person($res['contact'], $res['balance']),
+        ];
+    }
+
+    public function voidTransaction(ApiContext $c): array
+    {
+        $res = $this->ledger()->void($c->userId(), $c->id());
+        if ($res === null) {
+            throw new ApiException('این تراکنش پیدا نشد یا قبلاً لغو شده.', 404);
+        }
+        return ['balance' => (int)$res['balance'], 'contact_id' => (int)$res['contact_id']];
+    }
+
+    // ---- friend side -------------------------------------------------------------------------
+
+    private function account(array $s): array
+    {
+        return [
+            'id' => (int)$s['id'],
+            'owner' => ['id' => (int)$s['owner_id'], 'name' => UserRepo::displayName($s)],
+            'balance' => (int)$s['balance'],
+        ];
+    }
+
+    public function shared(ApiContext $c): array
+    {
+        return ['accounts' => array_map([$this, 'account'], $this->contacts()->sharedFor($c->userId()))];
+    }
+
+    public function sharedDetail(ApiContext $c): array
+    {
+        $s = $this->contacts()->findShared($c->userId(), $c->id()) ?? throw new ApiException('این حساب فعال نیست.', 404);
+        $page = $this->ledger()->sharedStatementPage($c->userId(), $c->id(), $c->int('page', 1, 1), $c->int('per', 20, 1, 50));
+        return ['account' => $this->account($s), 'transactions' => $this->txPage($page)];
+    }
+
+    public function leave(ApiContext $c): array
+    {
+        if (!$this->contacts()->unlinkByFriend($c->userId(), $c->id())) {
+            throw new ApiException('این حساب فعال نیست.', 404);
+        }
+        return ['ok' => true];
+    }
+
+    // ---- claims ------------------------------------------------------------------------------
+
+    private function claim(array $cl): array
+    {
+        return [
+            'id' => (int)$cl['id'],
+            'status' => (string)$cl['status'],
+            'amount' => (int)$cl['amount'],
+            'reason' => $cl['reason'] !== null ? (string)$cl['reason'] : null,
+            'contact_id' => (int)$cl['contact_id'],
+            'contact_name' => (string)$cl['contact_name'],
+            'claimant' => UserRepo::displayName($this->users()->find((int)$cl['claimant_id'])),
+            'balance' => $this->ledger()->balance((int)$cl['contact_id']),
+            'day' => Jalali::long((int)$cl['created_at']),
+            'time' => Jalali::time((int)$cl['created_at']),
+        ];
+    }
+
+    public function claims(ApiContext $c): array
+    {
+        return ['claims' => array_map([$this, 'claim'], $this->claimRepo()->pendingFor($c->userId()))];
+    }
+
+    public function createClaim(ApiContext $c): array
+    {
+        $claim = $this->di->get(ClaimService::class)->create($c->userId(), $c->int('contact_id'), $this->amount($c), $c->str('reason') ?: null);
+        return ['claim_id' => (int)$claim['id'], 'status' => 'pending'];
+    }
+
+    public function approveClaim(ApiContext $c): array
+    {
+        $r = $this->di->get(ClaimService::class)->approve($c->userId(), $c->id());
+        return ['balance' => (int)$r['tx']['balance'], 'contact_id' => (int)$r['claim']['contact_id']];
+    }
+
+    public function rejectClaim(ApiContext $c): array
+    {
+        $this->di->get(ClaimService::class)->reject($c->userId(), $c->id());
+        return ['ok' => true];
+    }
+
+    // ---- export ------------------------------------------------------------------------------
+
+    /** Sends the file to the user's private chat with the bot (reliable inside the Telegram webview). */
+    public function export(ApiContext $c): array
+    {
+        $cid = $c->int('contact_id', 0, 0);
+        $file = $this->di->get(ExportService::class)->ledger($c->userId(), $cid ?: null);
+        try {
+            $this->di->get(TelegramApi::class)->call('sendDocument', [
+                'chat_id' => $c->userId(),
+                'document' => new \CURLFile($file['path'], '', $file['filename']),
+                'caption' => '📤 ' . $file['rows'] . ' تراکنش',
+            ]);
+        } catch (TelegramException) {
+            throw new UserError('فایل ارسال نشد. یک بار ربات را در چت خصوصی استارت کن و دوباره امتحان کن.');
+        } finally {
+            if (is_file($file['path'])) {
+                @unlink($file['path']);
+            }
+        }
+        return ['ok' => true, 'rows' => $file['rows']];
+    }
+}

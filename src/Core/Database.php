@@ -108,8 +108,10 @@ final class Database
             $result = $fn($this);
             $this->pdo->exec('COMMIT');
         } catch (\Throwable $e) {
-            if ($this->pdo->inTransaction()) {
+            // PDO::inTransaction() does not see a raw "BEGIN", so always try; SQLite may already have rolled back.
+            try {
                 $this->pdo->exec('ROLLBACK');
+            } catch (\Throwable) {
             }
             $this->depth = 0;
             $this->afterCommit = [];

@@ -3,3 +3,5 @@ storage/*.sqlite*
 storage/exports/*
 storage/logs/*
 vendor/
+miniapp/node_modules/
+miniapp/.env*

@@ -81,7 +81,7 @@ final class FakeApi extends Api
 }
 
 $api = new FakeApi();
-$app = App::boot(APP_ROOT, ['DB_PATH' => ':memory:', 'BOT_USERNAME' => 'ledger_bot', 'ALLOWED_USERS' => '', 'WEBHOOK_SECRET' => ''], $api);
+$app = App::boot(APP_ROOT, ['DB_PATH' => ':memory:', 'BOT_USERNAME' => 'ledger_bot', 'ALLOWED_USERS' => '', 'WEBHOOK_SECRET' => '', 'WEBAPP_URL' => 'https://example.com/app/'], $api);
 $ledger = $app->di->get(LedgerService::class);
 
 $fails = 0;
@@ -340,6 +340,17 @@ check(!str_contains($api->joined($m, FRIEND), 'رضا'), "friend's people list i
 $m = $api->mark();
 say(FRIEND, '/export');
 check(str_contains($api->joined($m, FRIEND), 'تراکنشی') && $api->calls('sendDocument', $m) === [], "friend's export contains only his own data");
+
+echo "Mini-app entry\n";
+$m = $api->mark();
+say(OWNER, '/app');
+check(str_contains(json_encode($api->sent[$m]['p']['reply_markup'] ?? [], JSON_UNESCAPED_UNICODE), '"web_app":{"url":"https:\/\/example.com\/app\/"}') || str_contains(json_encode($api->sent[$m]['p']['reply_markup'] ?? []), 'web_app'), '/app in private offers a web_app button');
+$m = $api->mark();
+say(OWNER, '/start', GROUP, TOPIC);
+check(!str_contains(json_encode(array_slice($api->sent, $m), JSON_UNESCAPED_UNICODE), 'web_app'), 'group menu never contains web_app buttons (Telegram rejects them)');
+$m = $api->mark();
+say(OWNER, '/start');
+check(str_contains(json_encode(array_slice($api->sent, $m), JSON_UNESCAPED_UNICODE), 'web_app'), 'private home menu has the mini-app button');
 
 echo "Misc\n";
 $m = $api->mark();

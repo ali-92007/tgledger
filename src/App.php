@@ -101,6 +101,18 @@ final class App
         return $app;
     }
 
+    /** Mini-app API kernel; every module implementing ApiProviderInterface contributes routes. */
+    public function api(): \App\Api\Kernel
+    {
+        $router = new \App\Api\ApiRouter();
+        foreach ($this->modules as $m) {
+            if ($m instanceof \App\Api\ApiProviderInterface) {
+                $m->registerApi($router, $this->di);
+            }
+        }
+        return new \App\Api\Kernel($this->di, $router);
+    }
+
     public function config(): Config
     {
         return $this->di->get(Config::class);

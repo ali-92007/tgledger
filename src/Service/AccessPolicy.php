@@ -20,14 +20,17 @@ final class AccessPolicy
     /** @param array<string,mixed> $user */
     public function allows(array $user, Ctx $c): bool
     {
+        return $this->allowsUser($user) || ($c->cmd === 'start' && str_starts_with($c->args, 'i_'));
+    }
+
+    /** Channel-independent check (also used by the mini-app API). @param array<string,mixed> $user */
+    public function allowsUser(array $user): bool
+    {
         $allowed = $this->config->ints('ALLOWED_USERS');
         if ($allowed === []) {
             return true;
         }
         $id = (int)$user['id'];
-        if (in_array($id, $allowed, true) || in_array($id, $this->config->ints('ADMIN_IDS'), true) || !empty($user['invited'])) {
-            return true;
-        }
-        return $c->cmd === 'start' && str_starts_with($c->args, 'i_');
+        return in_array($id, $allowed, true) || in_array($id, $this->config->ints('ADMIN_IDS'), true) || !empty($user['invited']);
     }
 }
