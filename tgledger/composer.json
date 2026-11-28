@@ -1,0 +1,17 @@
+{
+    "name": "me/tgledger",
+    "description": "Personal ledger Telegram bot (PHP + SQLite), modular and extensible",
+    "type": "project",
+    "require": {
+        "php": ">=8.1",
+        "ext-pdo_sqlite": "*",
+        "ext-curl": "*",
+        "ext-mbstring": "*"
+    },
+    "suggest": {
+        "ext-xlswriter": "Real .xlsx export (falls back to CSV when missing)"
+    },
+    "autoload": {
+        "psr-4": { "App\\": "src/" }
+    }
+}

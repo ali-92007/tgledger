@@ -1,0 +1,118 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Repo;
+
+use App\Core\Database;
+
+final class TransactionRepo
+{
+    public function __construct(private Database $db)
+    {
+    }
+
+    /** @param array<string,mixed> $d */
+    public function insert(array $d): int
+    {
+        return $this->db->insert(
+            'INSERT INTO transactions (user_id, contact_id, type, delta, reason, source, claim_id, ref_type, ref_id, created_by, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [$d['user_id'], $d['contact_id'], $d['type'], $d['delta'], $d['reason'], $d['source'],
+                $d['claim_id'], $d['ref_type'], $d['ref_id'], $d['created_by'], time()]
+        );
+    }
+
+    /** @return array<string,mixed>|null */
+    public function findOwned(int $userId, int $id): ?array
+    {
+        return $this->db->one(
+            'SELECT t.*, c.name AS contact_name FROM transactions t JOIN contacts c ON c.id = t.contact_id
+              WHERE t.id = ? AND t.user_id = ?',
+            [$id, $userId]
+        );
+    }
+
+    /** @return array<string,mixed>|null */
+    public function lastActive(int $userId): ?array
+    {
+        return $this->db->one(
+            'SELECT t.*, c.name AS contact_name FROM transactions t JOIN contacts c ON c.id = t.contact_id
+              WHERE t.user_id = ? AND t.voided_at IS NULL ORDER BY t.id DESC LIMIT 1',
+            [$userId]
+        );
+    }
+
+    public function balance(int $contactId): int
+    {
+        return (int)$this->db->val(
+            'SELECT COALESCE(SUM(delta), 0) FROM transactions WHERE contact_id = ? AND voided_at IS NULL',
+            [$contactId]
+        );
+    }
+
+    public function void(int $id): bool
+    {
+        return $this->db->exec('UPDATE transactions SET voided_at = ? WHERE id = ? AND voided_at IS NULL', [time(), $id]) > 0;
+    }
+
+    public function count(int $userId, ?int $contactId): int
+    {
+        return (int)$this->db->val(
+            'SELECT COUNT(*) FROM transactions WHERE user_id = ? AND voided_at IS NULL' . ($contactId ? ' AND contact_id = ?' : ''),
+            $contactId ? [$userId, $contactId] : [$userId]
+        );
+    }
+
+    /** Newest first, with the running balance per contact. @return list<array<string,mixed>> */
+    public function page(int $userId, ?int $contactId, int $limit, int $offset): array
+    {
+        $limit = max(1, $limit);
+        $offset = max(0, $offset);
+        return $this->db->all(
+            "SELECT * FROM (
+                SELECT t.id, t.type, t.delta, t.reason, t.source, t.created_at, t.contact_id, c.name AS contact_name,
+                       SUM(t.delta) OVER (PARTITION BY t.contact_id ORDER BY t.id) AS running
+                  FROM transactions t JOIN contacts c ON c.id = t.contact_id
+                 WHERE t.user_id = ? AND t.voided_at IS NULL" . ($contactId ? ' AND t.contact_id = ?' : '') . "
+             ) ORDER BY id DESC LIMIT {$limit} OFFSET {$offset}",
+            $contactId ? [$userId, $contactId] : [$userId]
+        );
+    }
+
+    public function countShared(int $friendId, int $contactId): int
+    {
+        return (int)$this->db->val(
+            'SELECT COUNT(*) FROM transactions t JOIN contacts c ON c.id = t.contact_id
+              WHERE c.id = ? AND c.linked_user_id = ? AND c.archived_at IS NULL AND t.voided_at IS NULL',
+            [$contactId, $friendId]
+        );
+    }
+
+    /** Same rows the owner sees, only reachable through an active link. @return list<array<string,mixed>> */
+    public function pageShared(int $friendId, int $contactId, int $limit, int $offset): array
+    {
+        $limit = max(1, $limit);
+        $offset = max(0, $offset);
+        return $this->db->all(
+            "SELECT * FROM (
+                SELECT t.id, t.type, t.delta, t.reason, t.source, t.created_at, t.contact_id, c.name AS contact_name,
+                       c.linked_user_id, c.archived_at,
+                       SUM(t.delta) OVER (PARTITION BY t.contact_id ORDER BY t.id) AS running
+                  FROM transactions t JOIN contacts c ON c.id = t.contact_id
+                 WHERE t.contact_id = ? AND t.voided_at IS NULL
+             ) WHERE linked_user_id = ? AND archived_at IS NULL ORDER BY id DESC LIMIT {$limit} OFFSET {$offset}",
+            [$contactId, $friendId]
+        );
+    }
+
+    /** Full history oldest-first including voided rows (for export). @return list<array<string,mixed>> */
+    public function allForExport(int $userId, ?int $contactId): array
+    {
+        return $this->db->all(
+            'SELECT t.id, t.type, t.delta, t.reason, t.source, t.created_at, t.voided_at, t.contact_id, c.name AS contact_name
+               FROM transactions t JOIN contacts c ON c.id = t.contact_id
+              WHERE t.user_id = ?' . ($contactId ? ' AND t.contact_id = ?' : '') . ' ORDER BY t.id',
+            $contactId ? [$userId, $contactId] : [$userId]
+        );
+    }
+}

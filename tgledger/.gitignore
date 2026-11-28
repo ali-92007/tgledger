@@ -1,0 +1,5 @@
+.env
+storage/*.sqlite*
+storage/exports/*
+storage/logs/*
+vendor/

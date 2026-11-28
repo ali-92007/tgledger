@@ -1,0 +1,45 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Modules\Core;
+
+use App\Core\Container;
+use App\Core\ModuleInterface;
+use App\Core\Router;
+use App\Repo\ClaimRepo;
+use App\Repo\ContactRepo;
+use App\Service\LedgerService;
+
+/** Personal ledger: people, add/sub, statements, export, friend sharing + claims, group binding. */
+final class CoreModule implements ModuleInterface
+{
+    private const HANDLERS = [
+        HomeHandler::class, PersonHandler::class, EntryHandler::class,
+        StatementHandler::class, ShareHandler::class, GroupHandler::class,
+    ];
+
+    public function name(): string
+    {
+        return 'core';
+    }
+
+    public function migrations(): array
+    {
+        return Schema::migrations();
+    }
+
+    public function register(Container $di, Router $router): void
+    {
+        $di->set(Menu::class, fn(Container $di) => new Menu(
+            $di->get(LedgerService::class), $di->get(ClaimRepo::class), $di->get(ContactRepo::class)
+        ));
+
+        foreach (self::HANDLERS as $class) {
+            $di->set($class, static fn(Container $di) => new $class($di));
+        }
+        // Instantiate eagerly so each handler can register its routes and event listeners.
+        foreach (self::HANDLERS as $class) {
+            $di->get($class)->register($router);
+        }
+    }
+}
