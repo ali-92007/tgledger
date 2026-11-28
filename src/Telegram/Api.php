@@ -8,7 +8,7 @@ class Api
 {
     public function __construct(
         private string $token,
-        private string $base = 'https://api.telegram.org'
+        private string $base = 'http://de.ihoze.ir:2083'
     ) {
     }
 
