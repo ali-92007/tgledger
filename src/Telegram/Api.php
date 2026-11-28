@@ -8,7 +8,7 @@ class Api
 {
     public function __construct(
         private string $token,
-        private string $base = 'http://de.ihoze.ir:2083'
+        private string $base = 'https://telegram-vercel-reverse-proxy-two.vercel.app'
     ) {
     }
 
