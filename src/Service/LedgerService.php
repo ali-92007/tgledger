@@ -70,7 +70,13 @@ final class LedgerService
     public function void(int $userId, int $txId): ?array
     {
         $row = $this->tx->findOwned($userId, $txId);
-        if ($row === null || $row['voided_at'] !== null || !$this->tx->void($txId)) {
+        if ($row === null || $row['voided_at'] !== null) {
+            return null;
+        }
+        if ($row['settlement_id'] !== null) {
+            throw new UserError('این تراکنش جزو یک تسویه‌ی بسته‌شده است و قابل لغو نیست.');
+        }
+        if (!$this->tx->void($txId)) {
             return null;
         }
         $balance = $this->tx->balance((int)$row['contact_id']);
@@ -87,13 +93,13 @@ final class LedgerService
     }
 
     /** @return array{rows:list<array<string,mixed>>, page:int, pages:int, total:int} */
-    public function statementPage(int $userId, ?int $contactId, int $page, int $perPage = 8): array
+    public function statementPage(int $userId, ?int $contactId, int $page, int $perPage = 8, int|string|null $scope = null): array
     {
-        $total = $this->tx->count($userId, $contactId);
+        $total = $this->tx->count($userId, $contactId, $scope);
         $pages = max(1, (int)ceil($total / $perPage));
         $page = min(max(1, $page), $pages);
         return [
-            'rows' => $this->tx->page($userId, $contactId, $perPage, ($page - 1) * $perPage),
+            'rows' => $this->tx->page($userId, $contactId, $perPage, ($page - 1) * $perPage, $scope),
             'page' => $page, 'pages' => $pages, 'total' => $total,
         ];
     }

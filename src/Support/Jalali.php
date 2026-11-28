@@ -33,6 +33,14 @@ final class Jalali
 
     private const MONTHS = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'];
 
+    /** "آذر ۱۴۰۵" for now (or $ts) */
+    public static function monthYear(?int $ts = null): string
+    {
+        $d = (new \DateTimeImmutable('@' . ($ts ?? time())))->setTimezone(new \DateTimeZone('Asia/Tehran'));
+        [$y, $m] = self::fromGregorian((int)$d->format('Y'), (int)$d->format('n'), (int)$d->format('j'));
+        return Fa::digits(self::MONTHS[$m - 1] . ' ' . $y);
+    }
+
     /** "۶ آذر ۱۴۰۵" */
     public static function long(int $ts): string
     {

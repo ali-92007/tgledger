@@ -11,6 +11,20 @@ final class TransactionRepo
     {
     }
 
+    /**
+     * Which period of an account to read: null = the open (current) period, 'all' = everything,
+     * int = one closed settlement.
+     * @return array{0:string,1:list<int>} SQL fragment (starts with " AND ") and params
+     */
+    private static function scope(int|string|null $scope, string $a = 't'): array
+    {
+        return match (true) {
+            $scope === null => [" AND {$a}.settlement_id IS NULL", []],
+            $scope === 'all' => ['', []],
+            default => [" AND {$a}.settlement_id = ?", [(int)$scope]],
+        };
+    }
+
     /** @param array<string,mixed> $d */
     public function insert(array $d): int
     {
@@ -37,7 +51,7 @@ final class TransactionRepo
     {
         return $this->db->one(
             'SELECT t.*, c.name AS contact_name FROM transactions t JOIN contacts c ON c.id = t.contact_id
-              WHERE t.user_id = ? AND t.voided_at IS NULL ORDER BY t.id DESC LIMIT 1',
+              WHERE t.user_id = ? AND t.voided_at IS NULL AND t.settlement_id IS NULL ORDER BY t.id DESC LIMIT 1',
             [$userId]
         );
     }
@@ -55,27 +69,38 @@ final class TransactionRepo
         return $this->db->exec('UPDATE transactions SET voided_at = ? WHERE id = ? AND voided_at IS NULL', [time(), $id]) > 0;
     }
 
-    public function count(int $userId, ?int $contactId): int
+    public function count(int $userId, ?int $contactId, int|string|null $scope = null): int
+    {
+        [$sq, $sp] = self::scope($scope, 'transactions');
+        return (int)$this->db->val(
+            'SELECT COUNT(*) FROM transactions WHERE user_id = ? AND voided_at IS NULL' . ($contactId ? ' AND contact_id = ?' : '') . $sq,
+            array_merge($contactId ? [$userId, $contactId] : [$userId], $sp)
+        );
+    }
+
+    /** Live (not voided) rows of the open period for one person. */
+    public function openCount(int $contactId): int
     {
         return (int)$this->db->val(
-            'SELECT COUNT(*) FROM transactions WHERE user_id = ? AND voided_at IS NULL' . ($contactId ? ' AND contact_id = ?' : ''),
-            $contactId ? [$userId, $contactId] : [$userId]
+            'SELECT COUNT(*) FROM transactions WHERE contact_id = ? AND voided_at IS NULL AND settlement_id IS NULL',
+            [$contactId]
         );
     }
 
     /** Newest first, with the running balance per contact. @return list<array<string,mixed>> */
-    public function page(int $userId, ?int $contactId, int $limit, int $offset): array
+    public function page(int $userId, ?int $contactId, int $limit, int $offset, int|string|null $scope = null): array
     {
         $limit = max(1, $limit);
         $offset = max(0, $offset);
+        [$sq, $sp] = self::scope($scope);
         return $this->db->all(
             "SELECT * FROM (
                 SELECT t.id, t.type, t.delta, t.reason, t.source, t.created_at, t.contact_id, c.name AS contact_name,
                        SUM(t.delta) OVER (PARTITION BY t.contact_id ORDER BY t.id) AS running
                   FROM transactions t JOIN contacts c ON c.id = t.contact_id
-                 WHERE t.user_id = ? AND t.voided_at IS NULL" . ($contactId ? ' AND t.contact_id = ?' : '') . "
+                 WHERE t.user_id = ? AND t.voided_at IS NULL" . ($contactId ? ' AND t.contact_id = ?' : '') . $sq . "
              ) AS q ORDER BY id DESC LIMIT {$limit} OFFSET {$offset}",
-            $contactId ? [$userId, $contactId] : [$userId]
+            array_merge($contactId ? [$userId, $contactId] : [$userId], $sp)
         );
     }
 
@@ -83,7 +108,7 @@ final class TransactionRepo
     {
         return (int)$this->db->val(
             'SELECT COUNT(*) FROM transactions t JOIN contacts c ON c.id = t.contact_id
-              WHERE c.id = ? AND c.linked_user_id = ? AND c.archived_at IS NULL AND t.voided_at IS NULL',
+              WHERE c.id = ? AND c.linked_user_id = ? AND c.archived_at IS NULL AND t.voided_at IS NULL AND t.settlement_id IS NULL',
             [$contactId, $friendId]
         );
     }
@@ -99,20 +124,45 @@ final class TransactionRepo
                        c.linked_user_id, c.archived_at,
                        SUM(t.delta) OVER (PARTITION BY t.contact_id ORDER BY t.id) AS running
                   FROM transactions t JOIN contacts c ON c.id = t.contact_id
-                 WHERE t.contact_id = ? AND t.voided_at IS NULL
+                 WHERE t.contact_id = ? AND t.voided_at IS NULL AND t.settlement_id IS NULL
              ) AS q WHERE linked_user_id = ? AND archived_at IS NULL ORDER BY id DESC LIMIT {$limit} OFFSET {$offset}",
             [$contactId, $friendId]
         );
     }
 
     /** Full history oldest-first including voided rows (for export). @return list<array<string,mixed>> */
-    public function allForExport(int $userId, ?int $contactId): array
+    public function allForExport(int $userId, ?int $contactId, int|string|null $scope = null): array
     {
+        [$sq, $sp] = self::scope($scope);
         return $this->db->all(
-            'SELECT t.id, t.type, t.delta, t.reason, t.source, t.created_at, t.voided_at, t.contact_id, c.name AS contact_name
+            'SELECT t.id, t.type, t.delta, t.reason, t.source, t.created_at, t.voided_at, t.contact_id, t.settlement_id, c.name AS contact_name
                FROM transactions t JOIN contacts c ON c.id = t.contact_id
-              WHERE t.user_id = ?' . ($contactId ? ' AND t.contact_id = ?' : '') . ' ORDER BY t.id',
-            $contactId ? [$userId, $contactId] : [$userId]
+              WHERE t.user_id = ?' . ($contactId ? ' AND t.contact_id = ?' : '') . $sq . ' ORDER BY t.id',
+            array_merge($contactId ? [$userId, $contactId] : [$userId], $sp)
         );
+    }
+
+    /** Close the open period: every open row (voided ones too) moves into the settlement. */
+    public function assignOpenToSettlement(int $contactId, int $settlementId): int
+    {
+        return $this->db->exec(
+            'UPDATE transactions SET settlement_id = ? WHERE contact_id = ? AND settlement_id IS NULL',
+            [$settlementId, $contactId]
+        );
+    }
+
+    /** @return array{n:int,add:int,sub:int,first:?int,last:?int} totals of the open, live rows */
+    public function openTotals(int $contactId): array
+    {
+        $r = $this->db->one(
+            "SELECT COUNT(*) AS n,
+                    COALESCE(SUM(CASE WHEN delta > 0 THEN delta ELSE 0 END), 0) AS add_sum,
+                    COALESCE(SUM(CASE WHEN delta < 0 THEN -delta ELSE 0 END), 0) AS sub_sum,
+                    MIN(created_at) AS first_at, MAX(created_at) AS last_at
+               FROM transactions WHERE contact_id = ? AND voided_at IS NULL AND settlement_id IS NULL",
+            [$contactId]
+        ) ?? [];
+        return ['n' => (int)($r['n'] ?? 0), 'add' => (int)($r['add_sum'] ?? 0), 'sub' => (int)($r['sub_sum'] ?? 0),
+            'first' => isset($r['first_at']) ? (int)$r['first_at'] : null, 'last' => isset($r['last_at']) ? (int)$r['last_at'] : null];
     }
 }

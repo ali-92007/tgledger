@@ -16,6 +16,7 @@ use App\Service\ClaimService;
 use App\Service\ExportService;
 use App\Service\LedgerService;
 use App\Service\LinkService;
+use App\Service\SettlementService;
 use App\Support\Jalali;
 use App\Support\Money;
 use App\Support\UserError;
@@ -43,6 +44,8 @@ final class CoreApi
         $r->post('/people/{id}/delete', [$this, 'deletePerson']);
         $r->post('/people/{id}/invite', [$this, 'invite']);
         $r->post('/people/{id}/unlink', [$this, 'unlink']);
+        $r->post('/people/{id}/settle', [$this, 'settle']);
+        $r->get('/people/{id}/settlements', [$this, 'settlements']);
 
         $r->get('/transactions', [$this, 'transactions']);
         $r->post('/transactions', [$this, 'createTransaction']);
@@ -127,6 +130,34 @@ final class CoreApi
         return $v ?? throw new UserError('مبلغ نامعتبر است.');
     }
 
+    /** ?scope= open (default) | all | <settlementId> → null | 'all' | int */
+    private function scope(ApiContext $c): int|string|null
+    {
+        $v = $c->str('scope', 'open');
+        return match (true) {
+            $v === '' || $v === 'open' => null,
+            $v === 'all' => 'all',
+            ctype_digit($v) && (int)$v > 0 => (int)$v,
+            default => throw new UserError('بازه‌ی گزارش نامعتبر است.'),
+        };
+    }
+
+    private function settlementRow(array $s): array
+    {
+        return [
+            'id' => (int)$s['id'],
+            'contact_id' => (int)$s['contact_id'],
+            'title' => (string)$s['title'],
+            'tx_count' => (int)$s['tx_count'],
+            'total_add' => (int)$s['total_add'],
+            'total_sub' => (int)$s['total_sub'],
+            'from' => $s['first_at'] !== null ? Jalali::long((int)$s['first_at']) : null,
+            'to' => $s['last_at'] !== null ? Jalali::long((int)$s['last_at']) : null,
+            'day' => Jalali::long((int)$s['created_at']),
+            'created_at' => (int)$s['created_at'],
+        ];
+    }
+
     private function ownedPerson(ApiContext $c, ?int $id = null): array
     {
         return $this->contacts()->find($c->userId(), $id ?? $c->id()) ?? throw new ApiException('این شخص پیدا نشد.', 404);
@@ -166,11 +197,30 @@ final class CoreApi
     public function personDetail(ApiContext $c): array
     {
         $p = $this->ownedPerson($c);
-        $page = $this->ledger()->statementPage($c->userId(), (int)$p['id'], $c->int('page', 1, 1), $c->int('per', 20, 1, 50));
+        $scope = $this->scope($c);
+        $page = $this->ledger()->statementPage($c->userId(), (int)$p['id'], $c->int('page', 1, 1), $c->int('per', 20, 1, 50), $scope);
+        $svc = $this->di->get(SettlementService::class);
         return [
             'person' => $this->person($p, $this->ledger()->balance((int)$p['id'])),
             'transactions' => $this->txPage($page),
+            'scope' => $scope === null ? 'open' : (string)$scope,
+            'settle' => $svc->status($c->userId(), (int)$p['id']),
+            'settlements' => array_map([$this, 'settlementRow'], $svc->list($c->userId(), (int)$p['id'])),
         ];
+    }
+
+    /** POST /people/{id}/settle {title} — only when the open period nets to zero. */
+    public function settle(ApiContext $c): array
+    {
+        $p = $this->ownedPerson($c);
+        $row = $this->di->get(SettlementService::class)->settle($c->userId(), (int)$p['id'], $c->str('title'));
+        return ['settlement' => $this->settlementRow($row), 'balance' => $this->ledger()->balance((int)$p['id'])];
+    }
+
+    public function settlements(ApiContext $c): array
+    {
+        $p = $this->ownedPerson($c);
+        return ['settlements' => array_map([$this, 'settlementRow'], $this->di->get(SettlementService::class)->list($c->userId(), (int)$p['id']))];
     }
 
     public function updatePerson(ApiContext $c): array
@@ -210,7 +260,7 @@ final class CoreApi
         if ($cid > 0) {
             $this->ownedPerson($c, $cid);
         }
-        return $this->txPage($this->ledger()->statementPage($c->userId(), $cid ?: null, $c->int('page', 1, 1), $c->int('per', 20, 1, 50)));
+        return $this->txPage($this->ledger()->statementPage($c->userId(), $cid ?: null, $c->int('page', 1, 1), $c->int('per', 20, 1, 50), $this->scope($c)));
     }
 
     public function createTransaction(ApiContext $c): array
@@ -315,7 +365,7 @@ final class CoreApi
     public function export(ApiContext $c): array
     {
         $cid = $c->int('contact_id', 0, 0);
-        $file = $this->di->get(ExportService::class)->ledger($c->userId(), $cid ?: null);
+        $file = $this->di->get(ExportService::class)->ledger($c->userId(), $cid ?: null, $this->scope($c));
         try {
             $this->di->get(TelegramApi::class)->call('sendDocument', [
                 'chat_id' => $c->userId(),

@@ -68,6 +68,7 @@ final class App
         $di->set(UserRepo::class, fn(Container $d) => new UserRepo($d->get(Database::class)));
         $di->set(ContactRepo::class, fn(Container $d) => new ContactRepo($d->get(Database::class)));
         $di->set(TransactionRepo::class, fn(Container $d) => new TransactionRepo($d->get(Database::class)));
+        $di->set(\App\Repo\SettlementRepo::class, fn(Container $d) => new \App\Repo\SettlementRepo($d->get(Database::class)));
         $di->set(StateRepo::class, fn(Container $d) => new StateRepo($d->get(Database::class)));
         $di->set(BindingRepo::class, fn(Container $d) => new BindingRepo($d->get(Database::class)));
         $di->set(ClaimRepo::class, fn(Container $d) => new ClaimRepo($d->get(Database::class)));
@@ -75,13 +76,16 @@ final class App
 
         $di->set(LedgerService::class, fn(Container $d) => new LedgerService(
             $d->get(ContactRepo::class), $d->get(TransactionRepo::class), $d->get(EventBus::class)));
+        $di->set(\App\Service\SettlementService::class, fn(Container $d) => new \App\Service\SettlementService(
+            $d->get(Database::class), $d->get(ContactRepo::class), $d->get(TransactionRepo::class),
+            $d->get(\App\Repo\SettlementRepo::class), $d->get(EventBus::class)));
         $di->set(ClaimService::class, fn(Container $d) => new ClaimService(
             $d->get(Database::class), $d->get(ClaimRepo::class), $d->get(ContactRepo::class),
             $d->get(LedgerService::class), $d->get(EventBus::class)));
         $di->set(LinkService::class, fn(Container $d) => new LinkService(
             $d->get(Database::class), $d->get(InviteRepo::class), $d->get(ContactRepo::class), $d->get(UserRepo::class)));
         $di->set(ExportService::class, fn(Container $d) => new ExportService(
-            $d->get(TransactionRepo::class), $d->get(ContactRepo::class), $cfg->path('storage/exports')));
+            $d->get(TransactionRepo::class), $d->get(ContactRepo::class), $cfg->path('storage/exports'), $d->get(\App\Repo\SettlementRepo::class)));
         $di->set(Notifier::class, fn(Container $d) => new Notifier($d->get(Api::class), $d->get(UserRepo::class)));
         $di->set(BotInfo::class, fn(Container $d) => new BotInfo($cfg, $d->get(Database::class), $d->get(Api::class)));
         $di->set(AccessPolicy::class, fn() => new AccessPolicy($cfg));

@@ -21,24 +21,45 @@ final class ExportService
         private TransactionRepo $tx,
         private ContactRepo $contacts,
         private string $dir,
+        private ?\App\Repo\SettlementRepo $settlements = null,
         ?ExporterInterface $exporter = null
     ) {
         $this->exporter = $exporter ?? (XlsxExporter::available() ? new XlsxExporter() : new CsvExporter());
     }
 
-    /** @return array{path:string, filename:string, rows:int} */
-    public function ledger(int $userId, ?int $contactId = null): array
+    /**
+     * @param int|string|null $scope null = only the open period (default) · 'all' = everything · int = one settlement
+     * @return array{path:string, filename:string, rows:int}
+     */
+    public function ledger(int $userId, ?int $contactId = null, int|string|null $scope = null): array
     {
+        $periodTitle = null;
+        if (is_int($scope)) {
+            $st = $this->settlements?->find($userId, $scope) ?? throw new UserError('این تسویه پیدا نشد.');
+            if ($contactId !== null && (int)$st['contact_id'] !== $contactId) {
+                throw new UserError('این تسویه مربوط به شخص دیگری است.');
+            }
+            $contactId = (int)$st['contact_id'];
+            $periodTitle = (string)$st['title'];
+        }
         $name = 'همه';
         if ($contactId !== null) {
             $c = $this->contacts->find($userId, $contactId) ?? throw new UserError('شخص پیدا نشد.');
             $name = (string)$c['name'];
         }
-        $data = $this->tx->allForExport($userId, $contactId);
+        $data = $this->tx->allForExport($userId, $contactId, $scope);
         if ($data === []) {
-            throw new UserError('هنوز تراکنشی برای خروجی گرفتن نیست.');
+            throw new UserError($scope === null && $this->settlements?->countForUser($userId) > 0
+                ? 'از آخرین تسویه تراکنش جدیدی ثبت نشده؛ برای گزارش قبلی‌ها یک تسویه را انتخاب کن.'
+                : 'هنوز تراکنشی برای خروجی گرفتن نیست.');
         }
 
+        $titles = [];
+        if ($scope === 'all' && $this->settlements !== null && $contactId !== null) {
+            foreach ($this->settlements->forContact($userId, $contactId, 1000) as $st) {
+                $titles[(int)$st['id']] = (string)$st['title'];
+            }
+        }
         $running = [];
         $rows = [];
         foreach ($data as $i => $r) {
@@ -55,13 +76,15 @@ final class ExportService
                 $running[$cid],
                 $r['source'] === 'claim' ? 'اعلام دوست (تاییدشده)' : 'دستی',
                 $voided ? 'لغوشده' : 'فعال',
+                $r['settlement_id'] === null ? 'جاری' : ($titles[(int)$r['settlement_id']] ?? 'تسویه‌شده'),
             ];
         }
 
         @mkdir($this->dir, 0775, true);
-        $base = 'ledger_' . preg_replace('/[^\p{L}\p{N}_-]+/u', '_', Fa::norm($name)) . '_' . date('Ymd_His') . '_' . bin2hex(random_bytes(2));
+        $tag = $periodTitle !== null ? '_' . $periodTitle : ($scope === 'all' ? '_کامل' : '');
+        $base = 'ledger_' . preg_replace('/[^\p{L}\p{N}_-]+/u', '_', Fa::norm($name . $tag)) . '_' . date('Ymd_His') . '_' . bin2hex(random_bytes(2));
         $path = $this->exporter->write($this->dir, $base, 'حساب', [
-            'ردیف', 'تاریخ', 'شخص', 'نوع', 'مبلغ (تومان)', 'علت', 'مانده شخص (+ طلب / - بدهی)', 'منبع', 'وضعیت',
+            'ردیف', 'تاریخ', 'شخص', 'نوع', 'مبلغ (تومان)', 'علت', 'مانده شخص (+ طلب / - بدهی)', 'منبع', 'وضعیت', 'دوره',
         ], $rows);
 
         return ['path' => $path, 'filename' => basename($path), 'rows' => count($rows)];

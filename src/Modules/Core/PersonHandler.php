@@ -134,9 +134,18 @@ final class PersonHandler extends BaseHandler
         $linkBtn = $p['linked_user_id'] !== null
             ? [Kb::btn('🔔 اعلان', 'p:ntf:' . $id), Kb::btn('❌ قطع اتصال', 'p:unl:' . $id)]
             : [Kb::btn('🔗 لینک دعوت (دوست ببیند)', 'p:lnk:' . $id)];
+        $stl = $this->di->get(\App\Service\SettlementService::class);
+        $stlRow = [];
+        if ($stl->status($c->userId, $id)['ok']) {
+            $stlRow[] = Kb::btn('✅ تسویه', 'z:ask:' . $id);
+        }
+        if (count($stl->list($c->userId, $id)) > 0) {
+            $stlRow[] = Kb::btn('📚 تسویه‌های قبلی', 'z:hist:' . $id);
+        }
         $c->edit($t, Kb::inline([
             [Kb::btn('➕ افزودن', "e:go:add:{$id}"), Kb::btn('➖ کسر', "e:go:sub:{$id}")],
             [Kb::btn('📒 صورت‌حساب', "s:{$id}:1"), Kb::btn('📤 اکسل', "x:{$id}")],
+            $stlRow,
             $linkBtn,
             [Kb::btn('✏️ تغییر نام', 'p:ren:' . $id), Kb::btn('🗑 حذف', 'p:del:' . $id)],
             [Kb::btn('🔙 افراد', 'p:list:0'), Kb::btn('🏠 منو', 'm:home')],
