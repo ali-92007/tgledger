@@ -1,0 +1,54 @@
+services:
+  miniapp:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: tgledger-miniapp
+    restart: unless-stopped
+    ports:
+      - "${MINIAPP_PORT:-8080}:80"
+    volumes:
+      - ./:/var/www/html
+    environment:
+      TZ: Asia/Tehran
+    networks:
+      - tgledger
+
+  bot:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: tgledger-bot
+    restart: unless-stopped
+    init: true
+    working_dir: /var/www/html
+    volumes:
+      - ./:/var/www/html
+    environment:
+      TZ: Asia/Tehran
+    command: >
+      sh -c "php bin/migrate.php && exec php bin/poll.php"
+    networks:
+      - tgledger
+
+  remind:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: tgledger-remind
+    restart: unless-stopped
+    init: true
+    working_dir: /var/www/html
+    volumes:
+      - ./:/var/www/html
+    environment:
+      TZ: Asia/Tehran
+    command: >
+      sh -c "while true; do php bin/remind.php; sleep 3600; done"
+    networks:
+      - tgledger
+
+networks:
+  tgledger:
+    name: tgledger-network
+    driver: bridge
