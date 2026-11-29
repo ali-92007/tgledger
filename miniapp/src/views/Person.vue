@@ -157,11 +157,11 @@ async function toggleNotify() {
   sheet.value = null
 }
 
-async function exportFile() {
+async function exportFile(format = 'excel') {
   sheet.value = null
   try {
-    await api.post('/export', { contact_id: id.value, scope: scope.value })
-    toast(`اکسل «${scopeLabel.value}» در چت ربات ارسال شد`)
+    await api.post('/export', { contact_id: id.value, scope: scope.value, format })
+    toast(`${format === 'pdf' ? 'PDF' : 'اکسل'} «${scopeLabel.value}» در چت ربات ارسال شد`)
   } catch (e) {
     toast(e.message, 'err')
   }
@@ -252,6 +252,7 @@ async function copyInvite() {
       <button v-if="person.contact_type !== 'organization'" class="menu-item" @click="unlink"><Icon name="close" />قطع اتصال</button>
     </template>
     <button class="menu-item" @click="exportFile"><Icon name="sheet" />اکسل «{{ scopeLabel }}» در چت ربات</button>
+    <button v-if="person.contact_type === 'organization'" class="menu-item" @click="exportFile('pdf')"><Icon name="sheet" />PDF «{{ scopeLabel }}» در چت ربات</button>
     <button v-if="settle.ok" class="menu-item" @click="openSettle"><Icon name="check" />تسویه حساب با عنوان</button>
     <button class="menu-item danger" @click="remove"><Icon name="trash" />حذف شخص</button>
   </Sheet>

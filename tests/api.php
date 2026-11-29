@@ -273,6 +273,18 @@ $before = count($tg->sent);
 check(req(A, 'POST', '/export', ['contact_id' => $sara])[0] === 200 && $tg->docExisted, 'default export = open period only');
 check(req(A, 'POST', '/export', ['contact_id' => $sara, 'scope' => (string)$sid])[0] === 200, 'export of a closed settlement');
 check(req(A, 'POST', '/export', ['contact_id' => $sara, 'scope' => 'all'])[0] === 200, 'export of everything');
+$openPdfStart = count($tg->documents);
+$openPdfStatus = req(A, 'POST', '/export', ['contact_id' => $sara, 'format' => 'pdf'])[0];
+$openPdf = $tg->documents[$openPdfStart] ?? [];
+check($openPdfStatus === 200 && ($openPdf['pdf'] ?? false)
+    && str_ends_with((string)($openPdf['filename'] ?? ''), '.pdf') && !is_file((string)($openPdf['path'] ?? '')),
+    'PDF export sends the current statement as a PDF');
+$archivedPdfStart = count($tg->documents);
+$archivedPdfStatus = req(A, 'POST', '/export', ['contact_id' => $sara, 'scope' => (string)$sid, 'format' => 'pdf'])[0];
+$archivedPdf = $tg->documents[$archivedPdfStart] ?? [];
+check($archivedPdfStatus === 200 && ($archivedPdf['pdf'] ?? false)
+    && str_ends_with((string)($archivedPdf['filename'] ?? ''), '.pdf') && !is_file((string)($archivedPdf['path'] ?? '')),
+    'PDF export sends the selected archived statement as a PDF');
 check(req(A, 'POST', '/export', ['contact_id' => $sara, 'scope' => 'zzz'])[0] === 422, 'bad scope → 422');
 $other = req(A, 'POST', '/people', ['name' => 'مریم'])[1]['person']['id'];
 check(req(A, 'POST', '/export', ['contact_id' => $other, 'scope' => (string)$sid])[0] === 422, 'settlement of another person is rejected');

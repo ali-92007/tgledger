@@ -5,6 +5,7 @@ namespace App\Service;
 
 use App\Export\CsvExporter;
 use App\Export\ExporterInterface;
+use App\Export\PdfExporter;
 use App\Export\XlsxExporter;
 use App\Repo\ContactRepo;
 use App\Repo\TransactionRepo;
@@ -31,8 +32,11 @@ final class ExportService
      * @param int|string|null $scope null = only the open period (default) · 'all' = everything · int = one settlement
      * @return array{path:string, filename:string, rows:int}
      */
-    public function ledger(int $userId, ?int $contactId = null, int|string|null $scope = null): array
+    public function ledger(int $userId, ?int $contactId = null, int|string|null $scope = null, string $format = 'excel'): array
     {
+        if (!in_array($format, ['excel', 'pdf'], true)) {
+            throw new UserError('فرمت خروجی نامعتبر است.');
+        }
         $periodTitle = null;
         if (is_int($scope)) {
             $st = $this->settlements?->find($userId, $scope) ?? throw new UserError('این تسویه پیدا نشد.');
@@ -55,6 +59,9 @@ final class ExportService
         }
 
         $titles = [];
+        if (is_int($scope) && $periodTitle !== null) {
+            $titles[$scope] = $periodTitle;
+        }
         if ($scope === 'all' && $this->settlements !== null && $contactId !== null) {
             foreach ($this->settlements->forContact($userId, $contactId, 1000) as $st) {
                 $titles[(int)$st['id']] = (string)$st['title'];
@@ -83,7 +90,11 @@ final class ExportService
         @mkdir($this->dir, 0775, true);
         $tag = $periodTitle !== null ? '_' . $periodTitle : ($scope === 'all' ? '_کامل' : '');
         $base = 'ledger_' . preg_replace('/[^\p{L}\p{N}_-]+/u', '_', Fa::norm($name . $tag)) . '_' . date('Ymd_His') . '_' . bin2hex(random_bytes(2));
-        $path = $this->exporter->write($this->dir, $base, 'حساب', [
+        $period = $periodTitle ?? ($scope === 'all' ? 'همه‌ی دوره‌ها' : 'جاری');
+        $exporter = $format === 'pdf'
+            ? new PdfExporter($name, $period)
+            : $this->exporter;
+        $path = $exporter->write($this->dir, $base, $format === 'pdf' ? 'صورت‌حساب' : 'حساب', [
             'ردیف', 'تاریخ', 'شخص', 'نوع', 'مبلغ (تومان)', 'علت', 'مانده شخص (+ طلب / - بدهی)', 'منبع', 'وضعیت', 'دوره',
         ], $rows);
 

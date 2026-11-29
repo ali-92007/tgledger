@@ -387,11 +387,12 @@ final class CoreApi
     public function export(ApiContext $c): array
     {
         $cid = $c->int('contact_id', 0, 0);
-        $file = $this->di->get(ExportService::class)->ledger($c->userId(), $cid ?: null, $this->scope($c));
+        $format = $c->str('format', 'excel');
+        $file = $this->di->get(ExportService::class)->ledger($c->userId(), $cid ?: null, $this->scope($c), $format);
         try {
             $this->di->get(TelegramApi::class)->call('sendDocument', [
                 'chat_id' => $c->userId(),
-                'document' => new \CURLFile($file['path'], '', $file['filename']),
+                'document' => new \CURLFile($file['path'], $format === 'pdf' ? 'application/pdf' : '', $file['filename']),
                 'caption' => '📤 ' . $file['rows'] . ' تراکنش',
             ]);
         } catch (TelegramException) {
