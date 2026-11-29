@@ -9,7 +9,7 @@ import EntrySheet from '../components/EntrySheet.vue'
 import NameSheet from '../components/NameSheet.vue'
 import { api } from '../api'
 import { store, refreshAll, toast } from '../store'
-import { fmt, tone, ownerWord, ownerSentence } from '../format'
+import { fmt, num, tone, ownerWord, ownerSentence, monthYearFa } from '../format'
 import { confirmDialog, copyText, shareLink } from '../tg'
 
 const route = useRoute()
@@ -22,13 +22,21 @@ const page = ref(1)
 const pages = ref(1)
 const loading = ref(true)
 const error = ref('')
-const sheet = ref(null) // add | sub | rename | more | invite
+const sheet = ref(null) // add | sub | rename | more | invite | settle
+const scope = ref('open') // open | all | <settlement id>
+const settle = ref({ ok: false })
+const settlements = ref([])
+const settleTitle = ref('')
+const settleBusy = ref(false)
+const settleError = ref('')
 const inviteUrl = ref('')
 
 async function load(p = 1) {
   try {
-    const res = await api.get(`/people/${id.value}`, { page: p })
+    const res = await api.get(`/people/${id.value}`, { page: p, scope: scope.value })
     person.value = res.person
+    settle.value = res.settle
+    settlements.value = res.settlements
     rows.value = p === 1 ? res.transactions.rows : [...rows.value, ...res.transactions.rows]
     page.value = res.transactions.page
     pages.value = res.transactions.pages
@@ -40,7 +48,47 @@ async function load(p = 1) {
   }
 }
 onMounted(() => load())
-watch(id, () => load())
+watch(id, () => {
+  scope.value = 'open'
+  load()
+})
+
+function pick(v) {
+  if (scope.value === v) return
+  scope.value = v
+  rows.value = []
+  loading.value = true
+  load()
+}
+
+const scopeLabel = computed(() => {
+  if (scope.value === 'open') return 'جاری'
+  if (scope.value === 'all') return 'همه‌ی دوره‌ها'
+  return settlements.value.find((x) => String(x.id) === String(scope.value))?.title || 'تسویه'
+})
+const current = computed(() => settlements.value.find((x) => String(x.id) === String(scope.value)))
+
+function openSettle() {
+  settleTitle.value = `تسویه ${monthYearFa()}`
+  settleError.value = ''
+  sheet.value = 'settle'
+}
+
+async function doSettle() {
+  settleError.value = ''
+  settleBusy.value = true
+  try {
+    await api.post(`/people/${id.value}/settle`, { title: settleTitle.value })
+    sheet.value = null
+    toast('تسویه ثبت شد؛ حساب از صفر شروع می‌شود')
+    scope.value = 'open'
+    await Promise.all([load(), refreshAll()])
+  } catch (e) {
+    settleError.value = e.message
+  } finally {
+    settleBusy.value = false
+  }
+}
 
 const b = computed(() => person.value?.balance ?? 0)
 
@@ -96,8 +144,8 @@ async function toggleNotify() {
 async function exportFile() {
   sheet.value = null
   try {
-    await api.post('/export', { contact_id: id.value })
-    toast('فایل اکسل در چت ربات ارسال شد')
+    await api.post('/export', { contact_id: id.value, scope: scope.value })
+    toast(`اکسل «${scopeLabel.value}» در چت ربات ارسال شد`)
   } catch (e) {
     toast(e.message, 'err')
   }
@@ -140,10 +188,29 @@ async function copyInvite() {
       <button class="btn btn-ghost grow" @click="sheet = 'sub'"><Icon name="minus" />کسر</button>
     </div>
 
+    <button v-if="settle.ok && scope === 'open'" class="settle-cta" @click="openSettle">
+      <Icon name="check" />
+      <span><b>حساب صفر شده — ثبت تسویه</b><small>{{ num(settle.open_count) }} تراکنش جاری بایگانی می‌شود و دفتر از نو شروع می‌شود</small></span>
+    </button>
+
+    <div v-if="settlements.length" class="periods" role="tablist" aria-label="دوره‌های حساب">
+      <button class="chip" :class="{ on: scope === 'open' }" role="tab" @click="pick('open')">جاری</button>
+      <button v-for="st in settlements" :key="st.id" class="chip" :class="{ on: String(scope) === String(st.id) }" role="tab" @click="pick(st.id)">{{ st.title }}</button>
+      <button class="chip" :class="{ on: scope === 'all' }" role="tab" @click="pick('all')">همه</button>
+    </div>
+    <p v-if="current" class="period-note">
+      <b>{{ current.title }}</b> · {{ current.day }} · {{ num(current.tx_count) }} تراکنش
+      <span v-if="current.from"> · از {{ current.from }} تا {{ current.to }}</span>
+    </p>
+
     <template v-if="rows.length">
-      <Ledger :rows="rows" can-void @void="voidTx" />
+      <Ledger :rows="rows" :can-void="scope === 'open'" @void="voidTx" />
       <button v-if="page < pages" class="more-link" @click="load(page + 1)">نمایش قدیمی‌تر</button>
     </template>
+    <div v-else-if="scope === 'open' && settlements.length" class="empty">
+      <strong>از آخرین تسویه تراکنش جدیدی نیست</strong>
+      ردیف‌های قبلی در «{{ settlements[0].title }}» بایگانی شده‌اند؛ از نوار بالا هر دوره را ببین یا اکسلش را بگیر.
+    </div>
     <div v-else class="empty">
       <strong>هنوز تراکنشی نیست</strong>
       با «افزودن» یا «کسر» اولین ردیف دفتر را بساز.
@@ -160,8 +227,19 @@ async function copyInvite() {
       <button class="menu-item" @click="toggleNotify"><Icon name="bell" />اعلان به او: {{ person.notify ? 'روشن' : 'خاموش' }}</button>
       <button class="menu-item" @click="unlink"><Icon name="close" />قطع اتصال</button>
     </template>
-    <button class="menu-item" @click="exportFile"><Icon name="sheet" />دریافت اکسل در چت ربات</button>
+    <button class="menu-item" @click="exportFile"><Icon name="sheet" />اکسل «{{ scopeLabel }}» در چت ربات</button>
+    <button v-if="settle.ok" class="menu-item" @click="openSettle"><Icon name="check" />تسویه حساب با عنوان</button>
     <button class="menu-item danger" @click="remove"><Icon name="trash" />حذف شخص</button>
+  </Sheet>
+
+  <Sheet v-if="sheet === 'settle'" title="تسویه حساب" @close="sheet = null">
+    <p class="muted" style="margin-bottom: 4px">فقط وقتی مانده صفر است ممکن است. تراکنش‌های فعلی با این عنوان بایگانی می‌شوند؛ صورت‌حساب و اکسل بعدی فقط ردیف‌های جدید را نشان می‌دهد و هر وقت خواستی همین عنوان را از لیست انتخاب می‌کنی.</p>
+    <form @submit.prevent="doSettle">
+      <label class="label" for="stl">عنوان تسویه</label>
+      <input id="stl" v-model="settleTitle" class="field" maxlength="80" autocomplete="off" />
+      <p v-if="settleError" class="err" role="alert">{{ settleError }}</p>
+      <button class="btn btn-accent full" :disabled="settleBusy || !settleTitle.trim()">{{ settleBusy ? 'در حال ثبت…' : 'ثبت تسویه' }}</button>
+    </form>
   </Sheet>
 
   <Sheet v-if="sheet === 'invite'" title="لینک دعوت" @close="sheet = null">

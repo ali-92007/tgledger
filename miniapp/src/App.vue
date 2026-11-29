@@ -17,6 +17,7 @@ function applyTheme() {
 const hasTabs = computed(() => !!route.meta.tab)
 const tabs = computed(() => [
   { key: 'people', to: '/', label: 'دفتر', icon: 'people', badge: store.me?.pending || 0 },
+  { key: 'plans', to: '/plans', label: 'اقساط', icon: 'calendar' },
   { key: 'feed', to: '/feed', label: 'تراکنش‌ها', icon: 'feed' },
   { key: 'shared', to: '/shared', label: 'نزد دیگران', icon: 'shared', badge: 0 },
 ])

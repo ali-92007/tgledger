@@ -1,5 +1,5 @@
 const PERSIAN = '۰۱۲۳۴۵۶۷۸۹'
-const faDigits = (s) => String(s).replace(/\d/g, (d) => PERSIAN[d])
+export const faDigits = (s) => String(s).replace(/\d/g, (d) => PERSIAN[d])
 // Own formatter: identical output on every device (Intl 'fa-IR' differs between ICU builds).
 const group = (n) => faDigits(String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '٬'))
 const nf = { format: (n) => group(n) }
@@ -55,3 +55,26 @@ export function friendSentence(owner, b) {
 }
 
 export const initial = (name) => (String(name || '؟').trim()[0] || '؟').toUpperCase()
+
+/** Today in the Jalali calendar → { y, m, d } (browser Intl, parsed from Latin digits). */
+export function jalaliToday() {
+  const parts = new Intl.DateTimeFormat('en-US-u-ca-persian-nu-latn', { year: 'numeric', month: 'numeric', day: 'numeric', timeZone: 'Asia/Tehran' }).formatToParts(new Date())
+  const g = (t) => Number(parts.find((p) => p.type === t)?.value)
+  return { y: g('year'), m: g('month'), d: g('day') }
+}
+
+const MONTHS = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند']
+
+/** "آذر ۱۴۰۵" */
+export function monthYearFa() {
+  const t = jalaliToday()
+  return faDigits(`${MONTHS[t.m - 1]} ${t.y}`)
+}
+
+/** "1405/09/08" in Latin digits — what the server's date parser expects. */
+export function jalaliTodayText() {
+  const t = jalaliToday()
+  return `${t.y}/${String(t.m).padStart(2, '0')}/${String(t.d).padStart(2, '0')}`
+}
+
+export const kindIcon = { loan: '🏦', cheque: '🧾', debt: '🤝' }

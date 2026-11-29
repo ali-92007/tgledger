@@ -370,6 +370,25 @@ $m = $api->mark();
 press(OWNER, 'z:x:');
 check(count($api->calls('sendDocument', $m)) === 1, 'old period exports to Excel');
 
+echo "Installments (bot)\n";
+$m = $api->mark();
+say(OWNER, '/installments');
+check(str_contains($api->joined($m), 'اقساط من'), '/installments answers');
+$cid = contactId(OWNER, 'مهدی');
+$plan = $app->di->get(\App\Service\PlanService::class)->create(OWNER, ['kind' => 'loan', 'direction' => 'lent', 'title' => 'وام تست', 'contact_id' => $cid,
+    'first_due' => \App\Support\Jalali::shortIso(\App\Support\Jalali::todayIso()), 'count' => 2, 'amount' => 50000]);
+$partId = (int)$plan['parts'][0]['id'];
+$balPlan = bal(OWNER, 'مهدی');
+$m = $api->mark();
+say(OWNER, '/installments');
+check(str_contains($api->joined($m), 'وام تست'), 'plan shows in the bot list');
+$m = $api->mark();
+press(OWNER, 'i:paid:' . $partId);
+check(bal(OWNER, 'مهدی') === $balPlan - 50000 && str_contains($api->joined($m), 'ثبت شد'), 'glass "received" button records the part and updates the balance');
+$m = $api->mark();
+press(OWNER, 'i:paid:' . $partId);
+check(bal(OWNER, 'مهدی') === $balPlan - 50000, 'double tap does not double-record');
+
 echo "Mini-app entry\n";
 $m = $api->mark();
 say(OWNER, '/app');
