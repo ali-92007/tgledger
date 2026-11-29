@@ -15,6 +15,7 @@ use App\Telegram\Api;
 final class ApiFake extends Api
 {
     public array $sent = [];
+    public array $documents = [];
     public bool $docExisted = false;
     public ?string $docPath = null;
 
@@ -28,6 +29,13 @@ final class ApiFake extends Api
         if ($method === 'sendDocument') {
             $this->docPath = $params['document']->getFilename();
             $this->docExisted = is_file($this->docPath);
+            $contents = $this->docExisted ? file_get_contents($this->docPath) : false;
+            $this->documents[] = [
+                'chat_id' => (int)$params['chat_id'],
+                'pdf' => is_string($contents) && str_starts_with($contents, '%PDF-'),
+                'filename' => $params['document']->getPostFilename(),
+                'path' => $this->docPath,
+            ];
         }
         $this->sent[] = [$method, $params];
         return ['message_id' => 1];
@@ -199,18 +207,36 @@ check($s === 200 && $r['person']['member_count'] === 2 && count($r['members']) =
 check(req(B, 'GET', "/shared/{$orgId}")[0] === 200 && req(C, 'GET', "/shared/{$orgId}")[0] === 200, 'all invited members can read the shared organization account');
 check(req(B, 'GET', "/people/{$orgId}")[0] !== 200, 'organization members cannot access owner-only person routes');
 $orgNotifyStart = count($tg->sent);
+$orgPdfStart = count($tg->documents);
 req(A, 'POST', '/transactions', ['contact_id' => $orgId, 'type' => 'add', 'amount' => 50000, 'reason' => 'ثبت سازمان']);
 $orgNotifications = array_values(array_filter(array_slice($tg->sent, $orgNotifyStart), fn($x) => $x[0] === 'sendMessage'));
 $orgNotificationChats = array_column(array_map(fn($x) => $x[1], $orgNotifications), 'chat_id');
+$orgDocuments = array_slice($tg->documents, $orgPdfStart);
+$orgDocumentChats = array_column($orgDocuments, 'chat_id');
+sort($orgDocumentChats);
 check(req(B, 'GET', "/shared/{$orgId}")[1]['transactions']['total'] === 1
     && req(C, 'GET', "/shared/{$orgId}")[1]['transactions']['total'] === 1
-    && in_array(B, $orgNotificationChats, true) && in_array(C, $orgNotificationChats, true),
-    'all organization members see shared transactions and receive notifications');
+    && in_array(B, $orgNotificationChats, true) && in_array(C, $orgNotificationChats, true)
+    && $orgDocumentChats === [A, B, C]
+    && count(array_filter($orgDocuments, fn($document) =>
+        $document['pdf'] && $document['filename'] !== '' && !is_file($document['path'])
+    )) === 3,
+    'organization transactions notify all members and send each a valid PDF invoice');
 check(req(1004, 'GET', "/shared/{$orgId}")[0] === 404, 'non-members cannot read organization history');
 [$s, $r] = req(C, 'POST', '/claims', ['contact_id' => $orgId, 'amount' => 25000, 'reason' => 'پرداخت عضو']);
 $orgClaimId = (int)($r['claim_id'] ?? 0);
 check($s === 200 && $orgClaimId > 0, 'organization member can submit a payment claim');
 check(req(A, 'POST', "/claims/{$orgClaimId}/reject")[0] === 200, 'organization owner retains approval control');
+[$s, $r] = req(B, 'POST', '/claims', ['contact_id' => $orgId, 'amount' => 10000, 'reason' => 'اعلام پرداخت']);
+$approvedOrgClaimId = (int)($r['claim_id'] ?? 0);
+$approvedOrgPdfStart = count($tg->documents);
+$approvedOrgClaim = req(A, 'POST', "/claims/{$approvedOrgClaimId}/approve");
+$approvedOrgDocuments = array_slice($tg->documents, $approvedOrgPdfStart);
+$approvedOrgChats = array_column($approvedOrgDocuments, 'chat_id');
+sort($approvedOrgChats);
+check($approvedOrgClaim[0] === 200 && $approvedOrgChats === [A, B, C]
+    && count(array_filter($approvedOrgDocuments, fn($document) => $document['pdf'] && !is_file($document['path']))) === 3,
+    'approved organization payment claims also send invoices to the owner and all active members');
 check(req(B, 'POST', "/people/{$orgId}/members/" . C . "/remove")[0] === 404, 'a member cannot remove another organization member');
 check(req(A, 'POST', "/people/{$orgId}/members/" . C . "/remove")[0] === 200
     && req(C, 'GET', '/shared')[1]['accounts'] === []

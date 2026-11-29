@@ -6,6 +6,7 @@ namespace App\Modules\Core;
 use App\Core\EventBus;
 use App\Core\Router;
 use App\Repo\UserRepo;
+use App\Service\OrganizationInvoiceService;
 use App\Support\Fa;
 use App\Support\Money;
 use App\Support\Text;
@@ -305,28 +306,29 @@ final class ShareHandler extends BaseHandler
     /** @param array<string,mixed> $p */
     public function onTxRecorded(array $p): void
     {
-        if ($p['source'] === 'claim') {
-            return; // the claimant gets a dedicated "approved" message
-        }
         $contact = $this->contacts()->raw((int)$p['contact_id']);
-        if ($contact === null || !$contact['notify']) {
+        if ($contact === null) {
             return;
         }
-        $recipients = $this->contacts()->shareRecipients((int)$contact['id']);
-        if ($recipients === []) {
-            return;
+        if ($p['source'] !== 'claim' && $contact['notify']) {
+            $recipients = $this->contacts()->shareRecipients((int)$contact['id']);
+            if ($recipients !== []) {
+                $owner = Text::e(UserRepo::displayName($this->users()->find((int)$p['user_id'])));
+                $line = $p['type'] === 'add'
+                    ? "➕ <b>{$owner}</b> مبلغ <b>" . View::amount((int)$p['amount']) . '</b> به بدهی تو اضافه کرد'
+                    : "➖ <b>{$owner}</b> مبلغ <b>" . View::amount((int)$p['amount']) . '</b> از بدهی تو کم کرد';
+                foreach ($recipients as $recipient) {
+                    $this->notifier()->send(
+                        $recipient,
+                        "📌 {$line}\n📝 علت: " . ($p['reason'] !== null ? Text::e((string)$p['reason']) : '—') . "\n━━━━━━━━━━\n"
+                        . View::friendBalance(UserRepo::displayName($this->users()->find((int)$p['user_id'])), (int)$p['balance']),
+                        Kb::inline([[Kb::btn('🤝 حساب من', 'f:v:' . $contact['id'])]])
+                    );
+                }
+            }
         }
-        $owner = Text::e(UserRepo::displayName($this->users()->find((int)$p['user_id'])));
-        $line = $p['type'] === 'add'
-            ? "➕ <b>{$owner}</b> مبلغ <b>" . View::amount((int)$p['amount']) . '</b> به بدهی تو اضافه کرد'
-            : "➖ <b>{$owner}</b> مبلغ <b>" . View::amount((int)$p['amount']) . '</b> از بدهی تو کم کرد';
-        foreach ($recipients as $recipient) {
-            $this->notifier()->send(
-                $recipient,
-                "📌 {$line}\n📝 علت: " . ($p['reason'] !== null ? Text::e((string)$p['reason']) : '—') . "\n━━━━━━━━━━\n"
-                . View::friendBalance(UserRepo::displayName($this->users()->find((int)$p['user_id'])), (int)$p['balance']),
-                Kb::inline([[Kb::btn('🤝 حساب من', 'f:v:' . $contact['id'])]])
-            );
+        if ($contact['contact_type'] === 'organization') {
+            $this->di->get(OrganizationInvoiceService::class)->send($p);
         }
     }
 

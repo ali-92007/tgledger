@@ -2,10 +2,17 @@
 declare(strict_types=1);
 
 /**
- * Minimal PSR-4 autoloader (no composer required). `composer dump-autoload` also works
- * because composer.json declares the same mapping.
+ * The application has a small local PSR-4 autoloader; Composer supplies third-party libraries.
  */
 define('APP_ROOT', __DIR__);
+
+$composerAutoload = __DIR__ . '/vendor/autoload.php';
+if (!is_file($composerAutoload)) {
+    $composerAutoload = '/opt/tgledger/vendor/autoload.php';
+}
+if (is_file($composerAutoload)) {
+    require_once $composerAutoload;
+}
 
 spl_autoload_register(static function (string $class): void {
     $prefix = 'App\\';

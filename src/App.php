@@ -27,6 +27,7 @@ use App\Service\ExportService;
 use App\Service\LedgerService;
 use App\Service\LinkService;
 use App\Service\Notifier;
+use App\Service\OrganizationInvoiceService;
 use App\Support\Text;
 use App\Support\UserError;
 use App\Telegram\Api;
@@ -96,6 +97,8 @@ final class App
         $di->set(ExportService::class, fn(Container $d) => new ExportService(
             $d->get(TransactionRepo::class), $d->get(ContactRepo::class), $cfg->path('storage/exports'), $d->get(\App\Repo\SettlementRepo::class)));
         $di->set(Notifier::class, fn(Container $d) => new Notifier($d->get(Api::class), $d->get(UserRepo::class)));
+        $di->set(OrganizationInvoiceService::class, fn(Container $d) => new OrganizationInvoiceService(
+            $d->get(ContactRepo::class), $d->get(UserRepo::class), $d->get(Notifier::class), $cfg->path('storage/invoices')));
         $di->set(BotInfo::class, fn(Container $d) => new BotInfo($cfg, $d->get(Database::class), $d->get(Api::class)));
         $di->set(AccessPolicy::class, fn() => new AccessPolicy($cfg));
 
