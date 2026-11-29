@@ -207,6 +207,8 @@ check(req(B, 'POST', '/plans', ['first_due' => '1405/01/01', 'count' => 1, 'amou
 
 [$s, $r] = req(A, 'GET', '/plans');
 check(count($r['plans']) === 2 && $r['to_receive'] >= 300000, 'plans list with totals');
+check($r['summary']['receive']['remaining_n'] >= 3 && $r['summary']['pay']['remaining_n'] >= 0, 'separate plan summaries include remaining counts');
+check(array_key_exists('side', $r['plans'][0]) && array_key_exists('remaining_n', $r['plans'][0]) && array_key_exists('next_installment_amount', $r['plans'][0]), 'plan rows expose section side and installment progress');
 check(req(B, 'GET', "/plans/{$plan['id']}")[0] === 422 || req(B, 'GET', "/plans/{$plan['id']}")[0] === 404, "B cannot open A's plan through owner endpoints");
 check(req(C, 'GET', "/shared-plans/{$plan['id']}")[0] !== 200, 'a stranger cannot see the shared plan');
 

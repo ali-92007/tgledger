@@ -35,7 +35,10 @@ final class PlanRepo
         'SELECT p.*, c.name AS contact_name, c.linked_user_id,
                 (SELECT COUNT(*) FROM installments i WHERE i.plan_id = p.id AND i.status = \'paid\') AS paid_n,
                 (SELECT COALESCE(SUM(i.amount), 0) FROM installments i WHERE i.plan_id = p.id AND i.status = \'paid\') AS paid_sum,
-                (SELECT MIN(i.due_date) FROM installments i WHERE i.plan_id = p.id AND i.status <> \'paid\') AS next_due
+                (SELECT COUNT(*) FROM installments i WHERE i.plan_id = p.id AND i.status <> \'paid\') AS remaining_n,
+                (SELECT COALESCE(SUM(i.amount), 0) FROM installments i WHERE i.plan_id = p.id AND i.status <> \'paid\') AS remaining_sum,
+                (SELECT MIN(i.due_date) FROM installments i WHERE i.plan_id = p.id AND i.status <> \'paid\') AS next_due,
+                (SELECT i.amount FROM installments i WHERE i.plan_id = p.id AND i.status <> \'paid\' ORDER BY i.due_date, i.seq LIMIT 1) AS next_installment_amount
            FROM plans p LEFT JOIN contacts c ON c.id = p.contact_id';
 
     /** @return array<string,mixed>|null */

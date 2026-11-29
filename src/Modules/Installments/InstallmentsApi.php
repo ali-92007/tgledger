@@ -54,7 +54,9 @@ final class InstallmentsApi
             'kind_label' => PlanView::kind((string)$p['kind']),
             'direction' => (string)$p['direction'],
             // what this viewer does with the money: receive or pay
-            'side' => ($p['direction'] === 'lent') !== $asFriend ? 'receive' : 'pay',
+            'side' => $asFriend
+                ? ($p['direction'] === 'lent' ? 'pay' : 'receive')
+                : ($p['direction'] === 'lent' ? 'receive' : 'pay'),
             'role' => $asFriend ? 'friend' : 'owner',
             'title' => (string)$p['title'],
             'contact_id' => $p['contact_id'] !== null ? (int)$p['contact_id'] : null,
@@ -64,6 +66,9 @@ final class InstallmentsApi
             'remaining' => $total - $paid,
             'n_parts' => (int)$p['n_parts'],
             'paid_n' => (int)($p['paid_n'] ?? 0),
+            'remaining_n' => (int)($p['remaining_n'] ?? max(0, (int)$p['n_parts'] - (int)($p['paid_n'] ?? 0))),
+            'next_installment_amount' => (int)($p['next_installment_amount'] ?? 0),
+            'remaining_sum' => (int)($p['remaining_sum'] ?? ($total - $paid)),
             'closed' => $p['closed_at'] !== null,
             'shared' => (bool)$p['shared'],
             'in_ledger' => (bool)$p['in_ledger'],
@@ -126,13 +131,30 @@ final class InstallmentsApi
     {
         $rows = $this->svc()->listFor($c->userId());
         $recv = $pay = 0;
+        $summary = [
+            'receive' => ['remaining' => 0, 'paid' => 0, 'total' => 0, 'remaining_n' => 0, 'paid_n' => 0, 'active_count' => 0, 'next_installment_amount' => 0],
+            'pay' => ['remaining' => 0, 'paid' => 0, 'total' => 0, 'remaining_n' => 0, 'paid_n' => 0, 'active_count' => 0, 'next_installment_amount' => 0],
+        ];
         foreach ($rows as $p) {
+            $section = $p['direction'] === 'lent' ? 'receive' : 'pay';
+            $rem = (int)$p['total'] - (int)$p['paid_sum'];
             if ($p['closed_at'] === null) {
-                $rem = (int)$p['total'] - (int)$p['paid_sum'];
                 $p['direction'] === 'lent' ? $recv += $rem : $pay += $rem;
+                $summary[$section]['remaining'] += $rem;
+                $summary[$section]['paid'] += (int)$p['paid_sum'];
+                $summary[$section]['total'] += (int)$p['total'];
+                $summary[$section]['remaining_n'] += (int)($p['remaining_n'] ?? 0);
+                $summary[$section]['paid_n'] += (int)($p['paid_n'] ?? 0);
+                $summary[$section]['active_count']++;
+                $summary[$section]['next_installment_amount'] += (int)($p['next_installment_amount'] ?? 0);
             }
         }
-        return ['plans' => array_map(fn($p) => $this->plan($p), $rows), 'to_receive' => $recv, 'to_pay' => $pay];
+        return [
+            'plans' => array_map(fn($p) => $this->plan($p), $rows),
+            'to_receive' => $recv,
+            'to_pay' => $pay,
+            'summary' => $summary,
+        ];
     }
 
     public function create(ApiContext $c): array
@@ -216,7 +238,24 @@ final class InstallmentsApi
 
     public function sharedPlans(ApiContext $c): array
     {
-        return ['plans' => array_map(fn($p) => $this->plan($p, true), $this->svc()->sharedWith($c->userId()))];
+        $plans = array_map(fn($p) => $this->plan($p, true), $this->svc()->sharedWith($c->userId()));
+        $summary = [
+            'receive' => ['remaining' => 0, 'paid' => 0, 'total' => 0, 'remaining_n' => 0, 'paid_n' => 0, 'active_count' => 0, 'next_installment_amount' => 0],
+            'pay' => ['remaining' => 0, 'paid' => 0, 'total' => 0, 'remaining_n' => 0, 'paid_n' => 0, 'active_count' => 0, 'next_installment_amount' => 0],
+        ];
+        foreach ($plans as $p) {
+            if (!$p['closed']) {
+                $section = $p['side'];
+                $summary[$section]['remaining'] += $p['remaining'];
+                $summary[$section]['paid'] += $p['paid'];
+                $summary[$section]['total'] += $p['total'];
+                $summary[$section]['remaining_n'] += $p['remaining_n'];
+                $summary[$section]['paid_n'] += $p['paid_n'];
+                $summary[$section]['active_count']++;
+                $summary[$section]['next_installment_amount'] += $p['next_installment_amount'];
+            }
+        }
+        return ['plans' => $plans, 'summary' => $summary];
     }
 
     public function sharedDetail(ApiContext $c): array
