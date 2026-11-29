@@ -49,6 +49,7 @@ final class App
     {
         return [
             new CoreModule(),
+            new \App\Modules\Installments\InstallmentsModule(),
             // new \App\Modules\Invoice\InvoiceModule(),
         ];
     }
@@ -79,6 +80,12 @@ final class App
         $di->set(\App\Service\SettlementService::class, fn(Container $d) => new \App\Service\SettlementService(
             $d->get(Database::class), $d->get(ContactRepo::class), $d->get(TransactionRepo::class),
             $d->get(\App\Repo\SettlementRepo::class), $d->get(EventBus::class)));
+        $di->set(\App\Repo\PlanRepo::class, fn(Container $d) => new \App\Repo\PlanRepo($d->get(Database::class)));
+        $di->set(\App\Service\PlanService::class, fn(Container $d) => new \App\Service\PlanService(
+            $d->get(Database::class), $d->get(\App\Repo\PlanRepo::class), $d->get(ContactRepo::class),
+            $d->get(LedgerService::class), $d->get(TransactionRepo::class), $d->get(EventBus::class)));
+        $di->set(\App\Service\ReminderService::class, fn(Container $d) => new \App\Service\ReminderService(
+            $d->get(\App\Repo\PlanRepo::class), $d->get(Notifier::class), $d->get(UserRepo::class), $cfg));
         $di->set(ClaimService::class, fn(Container $d) => new ClaimService(
             $d->get(Database::class), $d->get(ClaimRepo::class), $d->get(ContactRepo::class),
             $d->get(LedgerService::class), $d->get(EventBus::class)));

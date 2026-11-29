@@ -56,6 +56,15 @@ final class TransactionRepo
         );
     }
 
+    /** Live transaction created for a module object (plan, installment ...). @return array<string,mixed>|null */
+    public function findByRef(int $userId, string $refType, int $refId): ?array
+    {
+        return $this->db->one(
+            'SELECT * FROM transactions WHERE user_id = ? AND ref_type = ? AND ref_id = ? AND voided_at IS NULL ORDER BY id LIMIT 1',
+            [$userId, $refType, $refId]
+        );
+    }
+
     public function balance(int $contactId): int
     {
         return (int)$this->db->val(

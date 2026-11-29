@@ -69,6 +69,7 @@ final class Menu
             [Kb::btn('👥 افراد', 'p:list:0'), Kb::btn('🆕 شخص جدید', 'p:new')],
             [Kb::btn('📒 صورت‌حساب', 's:pick'), Kb::btn('📊 خلاصه', 'm:sum')],
             [Kb::btn('📤 اکسل', 'x:pick'), Kb::btn('↩️ لغو آخرین', 't:last')],
+            [Kb::btn('📅 اقساط', 'i:list')],
         ]);
         $extra = [];
         if ($pending > 0) {

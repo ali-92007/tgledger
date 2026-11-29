@@ -74,7 +74,7 @@ final class ExportService
                 abs((int)$r['delta']),
                 (string)($r['reason'] ?? ''),
                 $running[$cid],
-                $r['source'] === 'claim' ? 'اعلام دوست (تاییدشده)' : 'دستی',
+                match ($r['source']) { 'claim' => 'اعلام دوست (تاییدشده)', 'plan' => 'اقساط', default => 'دستی' },
                 $voided ? 'لغوشده' : 'فعال',
                 $r['settlement_id'] === null ? 'جاری' : ($titles[(int)$r['settlement_id']] ?? 'تسویه‌شده'),
             ];

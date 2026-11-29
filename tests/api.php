@@ -183,6 +183,85 @@ check(req(A, 'POST', '/export', ['contact_id' => $sara, 'scope' => 'zzz'])[0] ==
 $other = req(A, 'POST', '/people', ['name' => 'مریم'])[1]['person']['id'];
 check(req(A, 'POST', '/export', ['contact_id' => $other, 'scope' => (string)$sid])[0] === 422, 'settlement of another person is rejected');
 
+echo "Installments (وام / چک / قرض)\n";
+$balAli0 = req(A, 'GET', "/people/{$ali}")[1]['person']['balance'];
+[$s, $r] = req(A, 'POST', '/plans', ['kind' => 'loan', 'direction' => 'lent', 'title' => 'وام ماشین', 'contact_id' => $ali,
+    'first_due' => '1405/10/10', 'count' => 3, 'amount' => 100000, 'remind_before' => 1]);
+$plan = $r['plan'] ?? [];
+check($s === 200 && count($plan['parts']) === 3 && $plan['total'] === 300000, 'create a 3-part loan for a person');
+check([$plan['parts'][0]['short'], $plan['parts'][1]['short'], $plan['parts'][2]['short']] === ['۱۴۰۵/۱۰/۱۰', '۱۴۰۵/۱۱/۱۰', '۱۴۰۵/۱۲/۱۰'], 'parts are monthly on the same Jalali day');
+check(req(A, 'GET', "/people/{$ali}")[1]['person']['balance'] === $balAli0 + 300000, 'plan is mirrored into the person account');
+$p1 = $plan['parts'][0]['id']; $p2 = $plan['parts'][1]['id'];
+
+[$s, $r] = req(A, 'POST', '/plans', ['kind' => 'debt', 'title' => 't', 'first_due' => '1405/01/31', 'count' => 3, 'total' => 100]);
+check($s === 200 && array_column($r['plan']['parts'], 'amount') === [33, 33, 34], 'total is split; the remainder goes to the last part');
+check(array_column($r['plan']['parts'], 'short') === ['۱۴۰۵/۰۱/۳۱', '۱۴۰۵/۰۲/۳۱', '۱۴۰۵/۰۳/۳۱'], 'no contact → standalone plan, month-end days kept');
+check(req(A, 'POST', '/plans', ['first_due' => '1405/07/31', 'count' => 2, 'amount' => 5])[0] === 422, 'impossible date → 422');
+check(req(A, 'POST', '/plans', ['first_due' => '1405/01/01', 'count' => 0, 'amount' => 5])[0] === 422, 'zero parts → 422');
+check(req(A, 'POST', '/plans', ['first_due' => '1405/01/01', 'count' => 500, 'amount' => 5])[0] === 422, 'too many parts → 422');
+check(req(A, 'POST', '/plans', ['first_due' => '1405/01/01', 'count' => 2, 'amount' => 0])[0] === 422, 'zero amount → 422');
+check(req(A, 'POST', '/plans', ['first_due' => '1405/01/01', 'count' => 2, 'amount' => 5, 'contact_id' => 999999])[0] === 422, 'unknown person → 422');
+check(req(B, 'POST', '/plans', ['first_due' => '1405/01/01', 'count' => 1, 'amount' => 5, 'contact_id' => $ali])[0] === 422, "B cannot attach a plan to A's person");
+
+[$s, $r] = req(A, 'GET', '/plans');
+check(count($r['plans']) === 2 && $r['to_receive'] >= 300000, 'plans list with totals');
+check(req(B, 'GET', "/plans/{$plan['id']}")[0] === 422 || req(B, 'GET', "/plans/{$plan['id']}")[0] === 404, "B cannot open A's plan through owner endpoints");
+check(req(C, 'GET', "/shared-plans/{$plan['id']}")[0] !== 200, 'a stranger cannot see the shared plan');
+
+[$s, $r] = req(B, 'GET', '/shared-plans');
+check($s === 200 && count($r['plans']) === 1 && $r['plans'][0]['side'] === 'pay' && $r['plans'][0]['owner'] !== '', 'linked friend sees the plan as something he pays');
+[$s, $r] = req(B, 'GET', "/shared-plans/{$plan['id']}");
+check($r['plan']['parts'][0]['can_claim'] === true && $r['plan']['parts'][0]['can_pay'] === false, 'friend can only announce "I paid"');
+check(req(B, 'POST', "/installments/{$p1}/paid")[0] !== 200, 'friend cannot mark paid');
+$m0 = count($tg->sent);
+[$s, $r] = req(B, 'POST', "/installments/{$p1}/claim");
+check($s === 200 && $r['plan']['parts'][0]['status'] === 'claimed', 'friend announces a payment');
+check(req(B, 'POST', "/installments/{$p1}/claim")[0] === 422, 'cannot announce twice');
+$dm = array_values(array_filter(array_slice($tg->sent, $m0), fn($x) => $x[0] === 'sendMessage' && $x[1]['chat_id'] === A));
+check($dm !== [] && str_contains(json_encode($dm[0][1]['reply_markup']), 'i:ok:' . $p1), 'owner gets a DM with approve / reject buttons');
+check(req(A, 'GET', "/plans/{$plan['id']}")[1]['plan']['parts'][0]['can_reject'] === true, 'owner can reject');
+check(req(A, 'POST', "/installments/{$p1}/reject")[1]['plan']['parts'][0]['status'] === 'pending', 'reject puts it back to pending');
+req(B, 'POST', "/installments/{$p1}/claim");
+$balBefore = req(A, 'GET', "/people/{$ali}")[1]['person']['balance'];
+[$s, $r] = req(A, 'POST', "/installments/{$p1}/paid");
+check($s === 200 && $r['plan']['paid_n'] === 1 && $r['plan']['remaining'] === 200000, 'owner approves → part paid');
+check(req(A, 'GET', "/people/{$ali}")[1]['person']['balance'] === $balBefore - 100000, 'payment reduces the person balance');
+check(req(A, 'POST', "/installments/{$p1}/paid")[0] === 422, 'paying twice → 422 (no double ledger row)');
+check(req(A, 'GET', "/people/{$ali}")[1]['person']['balance'] === $balBefore - 100000, 'balance unchanged after the duplicate attempt');
+check(req(A, 'POST', "/plans/{$plan['id']}/cancel")[0] === 422, 'cannot cancel a plan with payments');
+check(req(A, 'POST', "/installments/{$p1}/undo")[1]['plan']['paid_n'] === 0 && req(A, 'GET', "/people/{$ali}")[1]['person']['balance'] === $balBefore, 'undo restores the balance');
+req(A, 'POST', "/installments/{$p1}/paid"); req(A, 'POST', "/installments/{$p2}/paid");
+$last = $plan['parts'][2]['id'];
+$r = req(A, 'POST', "/installments/{$last}/paid")[1];
+check($r['closed'] === true && $r['plan']['closed'] === true, 'last part closes the plan');
+
+// own plan of a user without any contact (B tracks his own cheque)
+[$s, $r] = req(B, 'POST', '/plans', ['kind' => 'cheque', 'direction' => 'borrowed', 'title' => 'چک اجاره', 'ref_no' => '123456',
+    'parts' => [['due' => '1405/09/07', 'amount' => 5000000]]]);
+$chq = $r['plan']['parts'][0]['id'] ?? 0;
+check($s === 200 && $r['plan']['side'] === 'pay' && $r['plan']['contact_id'] === null && $r['plan']['ref_no'] === '123456', 'a user can register his own cheque');
+check(req(A, 'POST', "/installments/{$chq}/paid")[0] === 422, "A cannot touch B's own cheque");
+check(req(B, 'GET', '/upcoming')[1]['mine'][0]['days'] === 0, 'due today is "0 days"');
+
+// reminders
+$m0 = count($tg->sent);
+[$s, $r] = req(A, 'POST', '/plans', ['kind' => 'loan', 'direction' => 'lent', 'title' => 'وام امروز', 'contact_id' => $ali, 'first_due' => \App\Support\Jalali::shortIso(\App\Support\Jalali::todayIso()), 'count' => 1, 'amount' => 1000]);
+$todayPart = $r['plan']['parts'][0]['id'];
+$rem = $app->di->get(\App\Service\ReminderService::class);
+$res = $rem->run(null, true);
+$sentTo = [];
+foreach (array_slice($tg->sent, $m0) as $x) { if ($x[0] === 'sendMessage' && str_contains(json_encode($x[1]['reply_markup'] ?? []), (string)$todayPart)) { $sentTo[$x[1]['chat_id']] = json_encode($x[1]['reply_markup']); } }
+check(isset($sentTo[A]) && str_contains($sentTo[A], "i:paid:{$todayPart}"), 'reminder → owner with a "received" button');
+check(isset($sentTo[B]) && str_contains($sentTo[B], "i:claim:{$todayPart}"), 'reminder → linked friend with an "I paid" button');
+check(isset($sentTo[B]) === true && $res['parts'] >= 1, 'reminder run reports what it did');
+check($rem->run(null, true)['parts'] === 0, 'the same day is never reminded twice');
+req(A, 'POST', "/installments/{$todayPart}/paid");
+
+$pc = req(A, 'POST', '/plans', ['title' => 'x', 'contact_id' => $ali, 'first_due' => '1406/01/01', 'count' => 2, 'amount' => 7000])[1]['plan'];
+$balNow = req(A, 'GET', "/people/{$ali}")[1]['person']['balance'];
+check(req(A, 'POST', "/plans/{$pc['id']}/cancel")[0] === 200 && req(A, 'GET', "/people/{$ali}")[1]['person']['balance'] === $balNow - 14000, 'cancelling an unpaid plan voids its ledger row');
+check(count(req(A, 'GET', '/plans')[1]['plans']) === 4, 'cancelled plans disappear from the list');
+
 echo "Export & access policy\n";
 $before = count($tg->sent);
 [$s, $r] = req(A, 'POST', '/export', ['contact_id' => $ali]);
