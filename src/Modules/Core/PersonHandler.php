@@ -101,7 +101,8 @@ final class PersonHandler extends BaseHandler
         $page = min(max(0, $page), $pages - 1);
         $btns = [];
         foreach (array_slice($people, $page * self::PER_PAGE, self::PER_PAGE) as $p) {
-            $btns[] = Kb::btn(($p['linked_user_id'] ? '🔗 ' : '👤 ') . $p['name'] . ' · ' . View::short((int)$p['balance']), 'p:v:' . $p['id']);
+            $icon = $p['contact_type'] === 'organization' ? '🏢 ' : ($p['linked_user_id'] ? '🔗 ' : '👤 ');
+            $btns[] = Kb::btn($icon . $p['name'] . ' · ' . View::short((int)$p['balance']), 'p:v:' . $p['id']);
         }
         $rows = Kb::grid($btns, 1);
         if ($pages > 1) {
@@ -122,8 +123,12 @@ final class PersonHandler extends BaseHandler
             $c->answer('این شخص پیدا نشد', true);
             return;
         }
-        $t = '👤 <b>' . Text::e((string)$p['name']) . "</b>\n" . View::ownerBalance((string)$p['name'], $this->ledger()->balance($id)) . "\n";
-        if ($p['linked_user_id'] !== null) {
+        $icon = $p['contact_type'] === 'organization' ? '🏢' : '👤';
+        $t = $icon . ' <b>' . Text::e((string)$p['name']) . "</b>\n" . View::ownerBalance((string)$p['name'], $this->ledger()->balance($id)) . "\n";
+        if ($p['contact_type'] === 'organization') {
+            $members = $this->contacts()->membersForOwner($c->userId, $id);
+            $t .= "\n🏢 سازمان · " . \App\Support\Fa::digits((string)count($members)) . " عضو — اعلان: " . ($p['notify'] ? 'روشن 🔔' : 'خاموش 🔕') . "\n";
+        } elseif ($p['linked_user_id'] !== null) {
             $friend = $this->users()->find((int)$p['linked_user_id']);
             $t .= "\n🔗 متصل به <b>" . Text::e(UserRepo::displayName($friend)) . '</b> — اعلان: ' . ($p['notify'] ? 'روشن 🔔' : 'خاموش 🔕') . "\n";
         }
@@ -131,9 +136,11 @@ final class PersonHandler extends BaseHandler
         if ($last['rows'] !== []) {
             $t .= "\n🕘 <b>آخرین تراکنش‌ها</b>\n" . implode("\n", array_map(static fn($r) => View::txLine($r), $last['rows']));
         }
-        $linkBtn = $p['linked_user_id'] !== null
-            ? [Kb::btn('🔔 اعلان', 'p:ntf:' . $id), Kb::btn('❌ قطع اتصال', 'p:unl:' . $id)]
-            : [Kb::btn('🔗 لینک دعوت (دوست ببیند)', 'p:lnk:' . $id)];
+        $linkBtn = $p['contact_type'] === 'organization'
+            ? [Kb::btn('🔗 دعوت عضو', 'p:lnk:' . $id), Kb::btn('🔔 اعلان', 'p:ntf:' . $id), Kb::btn('❌ قطع همه', 'p:unl:' . $id)]
+            : ($p['linked_user_id'] !== null
+                ? [Kb::btn('🔔 اعلان', 'p:ntf:' . $id), Kb::btn('❌ قطع اتصال', 'p:unl:' . $id)]
+                : [Kb::btn('🔗 لینک دعوت (دوست ببیند)', 'p:lnk:' . $id)]);
         $stl = $this->di->get(\App\Service\SettlementService::class);
         $stlRow = [];
         if ($stl->status($c->userId, $id)['ok']) {
@@ -247,7 +254,8 @@ final class PersonHandler extends BaseHandler
         $c->answer();
         $c->edit(
             '🔗 <b>لینک دعوت برای ' . Text::e((string)$p['name']) . "</b>\n\n"
-            . "این لینک را فقط برای خودش بفرست (۷ روز اعتبار، یک‌بار مصرف):\n" . $link . "\n\n"
+            . ($p['contact_type'] === 'organization' ? 'این لینک برای یک عضو است؛ برای هر نفر جداگانه لینک بساز. ' : 'این لینک را فقط برای خودش بفرست. ')
+            . "(۷ روز اعتبار، یک‌بار مصرف):\n" . $link . "\n\n"
             . "بعد از قبول کردن او:\n• مانده و تراکنش‌های همین یک حساب را می‌بیند\n• می‌تواند «پرداخت کردم» اعلام کند؛ فقط با تایید تو ثبت می‌شود\n• به بقیه حساب‌های تو و ویرایش حساب دسترسی ندارد",
             Kb::inline([[Kb::btn('🔙 کارت شخص', 'p:v:' . $id)]])
         );

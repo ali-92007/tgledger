@@ -175,6 +175,48 @@ check(array_filter($tg->sent, fn($x) => $x[0] === 'sendMessage' && ($x[1]['chat_
 check(req(A, 'POST', "/claims/{$r['claim_id']}/reject")[0] === 200 && req(A, 'GET', '/claims')[1]['claims'] === [], 'reject works and clears pending');
 check(req(B, 'POST', "/shared/{$acc['id']}/leave")[0] === 200 && req(B, 'GET', '/shared')[1]['accounts'] === [], 'friend can leave');
 
+echo "Organizations (multi-member sharing)\n";
+[$s, $r] = req(A, 'POST', '/people', ['name' => 'شرکت تست', 'contact_type' => 'organization']);
+$org = $r['person'] ?? [];
+$orgId = (int)($org['id'] ?? 0);
+check($s === 200 && $org['contact_type'] === 'organization' && $org['member_count'] === 0, 'create an organization contact');
+preg_match('#start=i_([0-9a-f]{16})$#', req(A, 'POST', "/people/{$orgId}/invite")[1]['url'] ?? '', $orgInvite1);
+check(isset($orgInvite1[1]), 'create a single-use organization invite');
+$app->di->get(\App\Service\LinkService::class)->accept(B, $orgInvite1[1]);
+preg_match('#start=i_([0-9a-f]{16})$#', req(A, 'POST', "/people/{$orgId}/invite")[1]['url'] ?? '', $orgInvite2);
+$orgInvite2Token = $orgInvite2[1] ?? '';
+$duplicateJoin = false;
+try {
+    $app->di->get(\App\Service\LinkService::class)->accept(B, $orgInvite2Token);
+} catch (\App\Support\UserError) {
+    $duplicateJoin = true;
+}
+check($duplicateJoin, 'one user cannot join the same organization more than once');
+$app->di->get(\App\Service\LinkService::class)->accept(C, $orgInvite2Token);
+check(req(C, 'GET', '/shared')[1]['accounts'][0]['name'] === 'شرکت تست', 'a second invite joins another member to the organization');
+[$s, $r] = req(A, 'GET', "/people/{$orgId}");
+check($s === 200 && $r['person']['member_count'] === 2 && count($r['members']) === 2, 'owner can see organization members');
+check(req(B, 'GET', "/shared/{$orgId}")[0] === 200 && req(C, 'GET', "/shared/{$orgId}")[0] === 200, 'all invited members can read the shared organization account');
+check(req(B, 'GET', "/people/{$orgId}")[0] !== 200, 'organization members cannot access owner-only person routes');
+$orgNotifyStart = count($tg->sent);
+req(A, 'POST', '/transactions', ['contact_id' => $orgId, 'type' => 'add', 'amount' => 50000, 'reason' => 'ثبت سازمان']);
+$orgNotifications = array_values(array_filter(array_slice($tg->sent, $orgNotifyStart), fn($x) => $x[0] === 'sendMessage'));
+$orgNotificationChats = array_column(array_map(fn($x) => $x[1], $orgNotifications), 'chat_id');
+check(req(B, 'GET', "/shared/{$orgId}")[1]['transactions']['total'] === 1
+    && req(C, 'GET', "/shared/{$orgId}")[1]['transactions']['total'] === 1
+    && in_array(B, $orgNotificationChats, true) && in_array(C, $orgNotificationChats, true),
+    'all organization members see shared transactions and receive notifications');
+check(req(1004, 'GET', "/shared/{$orgId}")[0] === 404, 'non-members cannot read organization history');
+[$s, $r] = req(C, 'POST', '/claims', ['contact_id' => $orgId, 'amount' => 25000, 'reason' => 'پرداخت عضو']);
+$orgClaimId = (int)($r['claim_id'] ?? 0);
+check($s === 200 && $orgClaimId > 0, 'organization member can submit a payment claim');
+check(req(A, 'POST', "/claims/{$orgClaimId}/reject")[0] === 200, 'organization owner retains approval control');
+check(req(B, 'POST', "/people/{$orgId}/members/" . C . "/remove")[0] === 404, 'a member cannot remove another organization member');
+check(req(A, 'POST', "/people/{$orgId}/members/" . C . "/remove")[0] === 200
+    && req(C, 'GET', '/shared')[1]['accounts'] === []
+    && count(req(B, 'GET', '/shared')[1]['accounts']) === 1, 'owner can revoke one member without disconnecting the others');
+check(req(A, 'POST', '/people', ['name' => 'bad type', 'contact_type' => 'invalid'])[0] === 422, 'invalid contact type is rejected');
+
 echo "Settlement (تسویه)\n";
 [$s, $r] = req(A, 'POST', '/people', ['name' => 'سارا']);
 $sara = $r['person']['id'];
@@ -292,6 +334,17 @@ $pc = req(A, 'POST', '/plans', ['title' => 'x', 'contact_id' => $ali, 'first_due
 $balNow = req(A, 'GET', "/people/{$ali}")[1]['person']['balance'];
 check(req(A, 'POST', "/plans/{$pc['id']}/cancel")[0] === 200 && req(A, 'GET', "/people/{$ali}")[1]['person']['balance'] === $balNow - 14000, 'cancelling an unpaid plan voids its ledger row');
 check(count(req(A, 'GET', '/plans')[1]['plans']) === $nPlans, 'cancelled plans disappear from the list');
+
+[$s, $r] = req(A, 'POST', '/plans', ['kind' => 'loan', 'direction' => 'lent', 'title' => 'قسط سازمان', 'contact_id' => $orgId,
+    'first_due' => '1406/01/01', 'count' => 1, 'amount' => 50000, 'shared' => true]);
+$orgPlanId = (int)($r['plan']['id'] ?? 0);
+$memberPlans = req(B, 'GET', '/shared-plans')[1]['plans'];
+$memberUpcoming = req(B, 'GET', '/upcoming')[1]['shared'];
+check($s === 200 && $orgPlanId > 0
+    && count(array_filter($memberPlans, fn($p) => $p['id'] === $orgPlanId)) === 1
+    && count(array_filter($memberUpcoming, fn($p) => $p['plan_id'] === $orgPlanId)) === 1,
+    'organization members can see shared loan plans and upcoming installments');
+check(req(C, 'GET', "/shared-plans/{$orgPlanId}")[0] === 404, 'removed organization members lose access to shared plans');
 
 echo "Export & access policy\n";
 $before = count($tg->sent);

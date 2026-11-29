@@ -57,7 +57,7 @@ async function leave() {
 </script>
 
 <template>
-  <TopBar :title="account?.owner.name || ''" back="/shared">
+  <TopBar :title="account?.name || ''" back="/shared">
     <button v-if="account" class="icon-btn" aria-label="خروج از اشتراک" @click="leave"><Icon name="close" /></button>
   </TopBar>
 
@@ -66,17 +66,17 @@ async function leave() {
 
   <template v-else-if="account">
     <section class="hero">
-      <div class="who">حساب من با {{ account.owner.name }}</div>
+      <div class="who">حساب من با {{ account.name }}</div>
       <div class="big" :class="'t-' + friendTone(b)">
         {{ b === 0 ? 'تسویه' : fmt(b) }}<small v-if="b !== 0">تومان {{ friendWord(b) }}</small>
       </div>
-      <p class="sentence">{{ friendSentence(account.owner.name, b) }}</p>
+      <p class="sentence">{{ friendSentence(account.name, b) }}</p>
     </section>
 
     <div class="actions">
       <button class="btn btn-accent grow" @click="claiming = true"><Icon name="check" />پرداخت کردم</button>
     </div>
-    <p class="muted" style="padding: 0 18px; font-size: 13px">اعلام پرداخت بعد از تایید {{ account.owner.name }} در حساب ثبت می‌شود.</p>
+    <p class="muted" style="padding: 0 18px; font-size: 13px">اعلام پرداخت بعد از تایید صاحب حساب در دفتر {{ account.name }} ثبت می‌شود.</p>
 
     <template v-if="rows.length">
       <Ledger :rows="rows" friend />

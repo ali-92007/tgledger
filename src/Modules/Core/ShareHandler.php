@@ -65,8 +65,9 @@ final class ShareHandler extends BaseHandler
             return;
         }
         $owner = Text::e(UserRepo::displayName($inv));
+        $account = Text::e((string)$inv['contact_name']);
         $c->reply(
-            "🤝 <b>{$owner}</b> می‌خواهد حساب مشترکتان را در این ربات برایت باز کند.\n\n"
+            "🤝 <b>{$owner}</b> می‌خواهد حساب «<b>{$account}</b>» را در این ربات با تو به اشتراک بگذارد.\n\n"
             . "اگر قبول کنی:\n• مانده و تراکنش‌های حسابت با او را می‌بینی\n• می‌توانی «پرداخت کردم» اعلام کنی؛ فقط بعد از تایید خودِ او ثبت می‌شود\n• هیچ دسترسی‌ای به بقیه حساب‌های او یا ویرایش دفترش نداری\n\n"
             . 'خودت هم می‌توانی دفتر شخصی خودت را بسازی (/start).',
             Kb::inline([[Kb::btn('✅ قبول می‌کنم', 'l:acc:' . $token), Kb::btn('❌ نه', 'l:no:' . $token)]])
@@ -103,7 +104,8 @@ final class ShareHandler extends BaseHandler
         }
         $btns = [];
         foreach ($list as $s) {
-            $btns[] = Kb::btn('🤝 ' . UserRepo::displayName($s) . ' · ' . View::short((int)$s['balance'], true), 'f:v:' . $s['id']);
+            $name = $s['contact_type'] === 'organization' ? (string)$s['name'] : UserRepo::displayName($s);
+            $btns[] = Kb::btn('🤝 ' . $name . ' · ' . View::short((int)$s['balance'], true), 'f:v:' . $s['id']);
         }
         $rows = Kb::grid($btns, 1);
         $rows[] = [Kb::btn('🏠 منو', 'm:home')];
@@ -117,7 +119,7 @@ final class ShareHandler extends BaseHandler
             $c->answer('این حساب دیگر فعال نیست', true);
             return;
         }
-        $owner = UserRepo::displayName($s);
+        $owner = $s['contact_type'] === 'organization' ? (string)$s['name'] : UserRepo::displayName($s);
         $t = '🤝 <b>حساب تو با ' . Text::e($owner) . "</b>\n" . View::friendBalance($owner, (int)$s['balance']) . "\n";
         $last = $this->ledger()->sharedStatementPage($c->userId, $contactId, 1, 3);
         if ($last['rows'] !== []) {
@@ -138,7 +140,7 @@ final class ShareHandler extends BaseHandler
         }
         $c->answer();
         $res = $this->ledger()->sharedStatementPage($c->userId, $contactId, $page);
-        $owner = UserRepo::displayName($s);
+        $owner = $s['contact_type'] === 'organization' ? (string)$s['name'] : UserRepo::displayName($s);
         $t = '📒 <b>صورت‌حساب با ' . Text::e($owner) . "</b>\n" . View::friendBalance($owner, (int)$s['balance'])
             . ($res['rows'] === [] ? "\n\nهنوز تراکنشی نیست." : "\n\n" . implode("\n\n", array_map(static fn($r) => View::txLine($r, false, true), $res['rows'])));
         $nav = [];
@@ -181,7 +183,8 @@ final class ShareHandler extends BaseHandler
         $c->setState('claim_pick', ['amount' => $amount, 'reason' => $reason]);
         $btns = [];
         foreach ($shared as $s) {
-            $btns[] = Kb::btn('🤝 ' . UserRepo::displayName($s), 'f:pick:' . $s['id']);
+            $name = $s['contact_type'] === 'organization' ? (string)$s['name'] : UserRepo::displayName($s);
+            $btns[] = Kb::btn('🤝 ' . $name, 'f:pick:' . $s['id']);
         }
         $c->reply('به کدام حساب پرداخت کردی؟', Kb::inline(array_merge(Kb::grid($btns, 1), [[Kb::btn('✖️ انصراف', 'm:cancel')]])));
     }
@@ -202,7 +205,8 @@ final class ShareHandler extends BaseHandler
             return;
         }
         $c->answer();
-        $owner = Text::e(UserRepo::displayName($s));
+        $ownerName = $s['contact_type'] === 'organization' ? (string)$s['name'] : UserRepo::displayName($s);
+        $owner = Text::e($ownerName);
         if ($amount === null) {
             $c->setState('claim_amount', ['cid' => $contactId]);
             $c->ask("💸 چقدر به <b>{$owner}</b> پرداخت کردی؟\nمثلاً <code>1 میلیون</code> یا با علت: <code>500 هزار بابت شام</code>");
@@ -305,34 +309,46 @@ final class ShareHandler extends BaseHandler
             return; // the claimant gets a dedicated "approved" message
         }
         $contact = $this->contacts()->raw((int)$p['contact_id']);
-        if ($contact === null || $contact['linked_user_id'] === null || !$contact['notify']) {
+        if ($contact === null || !$contact['notify']) {
+            return;
+        }
+        $recipients = $this->contacts()->shareRecipients((int)$contact['id']);
+        if ($recipients === []) {
             return;
         }
         $owner = Text::e(UserRepo::displayName($this->users()->find((int)$p['user_id'])));
         $line = $p['type'] === 'add'
             ? "➕ <b>{$owner}</b> مبلغ <b>" . View::amount((int)$p['amount']) . '</b> به بدهی تو اضافه کرد'
             : "➖ <b>{$owner}</b> مبلغ <b>" . View::amount((int)$p['amount']) . '</b> از بدهی تو کم کرد';
-        $this->notifier()->send(
-            (int)$contact['linked_user_id'],
-            "📌 {$line}\n📝 علت: " . ($p['reason'] !== null ? Text::e((string)$p['reason']) : '—') . "\n━━━━━━━━━━\n"
-            . View::friendBalance(UserRepo::displayName($this->users()->find((int)$p['user_id'])), (int)$p['balance']),
-            Kb::inline([[Kb::btn('🤝 حساب من', 'f:v:' . $contact['id'])]])
-        );
+        foreach ($recipients as $recipient) {
+            $this->notifier()->send(
+                $recipient,
+                "📌 {$line}\n📝 علت: " . ($p['reason'] !== null ? Text::e((string)$p['reason']) : '—') . "\n━━━━━━━━━━\n"
+                . View::friendBalance(UserRepo::displayName($this->users()->find((int)$p['user_id'])), (int)$p['balance']),
+                Kb::inline([[Kb::btn('🤝 حساب من', 'f:v:' . $contact['id'])]])
+            );
+        }
     }
 
     /** @param array<string,mixed> $p */
     public function onTxVoided(array $p): void
     {
         $contact = $this->contacts()->raw((int)$p['contact_id']);
-        if ($contact === null || $contact['linked_user_id'] === null || !$contact['notify']) {
+        if ($contact === null || !$contact['notify']) {
+            return;
+        }
+        $recipients = $this->contacts()->shareRecipients((int)$contact['id']);
+        if ($recipients === []) {
             return;
         }
         $owner = UserRepo::displayName($this->users()->find((int)$p['user_id']));
-        $this->notifier()->send(
-            (int)$contact['linked_user_id'],
-            '↩️ یک تراکنش (' . View::amount(abs((int)$p['delta'])) . ') از حساب تو با <b>' . Text::e($owner) . "</b> لغو شد.\n"
-            . View::friendBalance($owner, (int)$p['balance'])
-        );
+        foreach ($recipients as $recipient) {
+            $this->notifier()->send(
+                $recipient,
+                '↩️ یک تراکنش (' . View::amount(abs((int)$p['delta'])) . ') از حساب تو با <b>' . Text::e($owner) . "</b> لغو شد.\n"
+                . View::friendBalance($owner, (int)$p['balance'])
+            );
+        }
     }
 
     /** @param array<string,mixed> $p */

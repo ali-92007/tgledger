@@ -41,7 +41,7 @@ async function saved(res) {
 
 function personCreated(p) {
   sheet.value = null
-  toast(`«${p.name}» اضافه شد`)
+  toast(`${p.contact_type === 'organization' ? 'سازمان' : 'شخص'} «${p.name}» اضافه شد`)
   router.push(`/people/${p.id}`)
 }
 </script>
@@ -91,7 +91,7 @@ function personCreated(p) {
 
   <div v-else-if="!people.length && !error" class="empty">
     <strong>دفترت خالی است</strong>
-    اولین نفر را اضافه کن تا بدهی و طلب‌ها را ثبت کنی.
+    اولین شخص یا سازمان را اضافه کن تا بدهی و طلب‌ها را ثبت کنی.
     <div><button class="btn btn-accent" @click="sheet = 'person'"><Icon name="plus" />افزودن شخص</button></div>
   </div>
 
@@ -102,7 +102,8 @@ function personCreated(p) {
         <span class="name" style="display: block">{{ p.name }}</span>
         <span class="sub">
           <Icon v-if="p.linked" name="chain" />
-          {{ p.linked ? 'متصل' : '' }}{{ p.linked && p.tx_count ? ' · ' : '' }}{{ p.tx_count ? `${fmt(p.tx_count)} تراکنش` : p.linked ? '' : 'بدون تراکنش' }}
+          <template v-if="p.contact_type === 'organization'">سازمان · {{ fmt(p.member_count) }} عضو</template>
+          <template v-else>{{ p.linked ? 'متصل' : '' }}{{ p.linked && p.tx_count ? ' · ' : '' }}{{ p.tx_count ? `${fmt(p.tx_count)} تراکنش` : p.linked ? '' : 'بدون تراکنش' }}</template>
         </span>
       </span>
       <span class="amt">

@@ -67,14 +67,17 @@ final class ReminderService
         }
 
         // linked friend owes this part → remind him too
-        if ($lent && $r['shared'] && $r['linked_user_id'] !== null && $r['status'] === 'pending') {
+        if ($lent && $r['shared'] && $r['contact_id'] !== null && $r['status'] === 'pending') {
             $owner = \App\Repo\UserRepo::displayName($this->users->find((int)$r['owner_id']));
-            $n += (int)$this->notifier->send(
-                (int)$r['linked_user_id'],
-                "🔔 <b>یادآوری قسط</b>\n" . PlanView::partTitle($r) . ' برای <b>' . Text::e($owner) . "</b>\n💰 " . Money::format((int)$r['amount'])
-                . " تومان\n📅 سررسید: " . PlanView::due((string)$r['due_date'], $today) . "\nبعد از پرداخت، دکمه‌ی زیر را بزن تا برای تایید به او اطلاع بدهم.",
-                Kb::inline([[Kb::btn('✅ پرداخت کردم', 'i:claim:' . $id)]])
-            );
+            $message = "🔔 <b>یادآوری قسط</b>\n" . PlanView::partTitle($r) . ' برای <b>' . Text::e($owner) . "</b>\n💰 " . Money::format((int)$r['amount'])
+                . " تومان\n📅 سررسید: " . PlanView::due((string)$r['due_date'], $today) . "\nبعد از پرداخت، دکمه‌ی زیر را بزن تا برای تایید به او اطلاع بدهم.";
+            foreach ($this->plans->sharedUserIds((int)$r['contact_id']) as $friendId) {
+                $n += (int)$this->notifier->send(
+                    $friendId,
+                    $message,
+                    Kb::inline([[Kb::btn('✅ پرداخت کردم', 'i:claim:' . $id)]])
+                );
+            }
         }
         return $n;
     }

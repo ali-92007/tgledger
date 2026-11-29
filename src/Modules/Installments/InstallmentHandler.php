@@ -173,18 +173,24 @@ final class InstallmentHandler
     {
         $plan = $this->repo()->raw((int)$e['plan_id']);
         $part = $this->repo()->part((int)$e['part_id']);
-        if ($plan === null || $part === null || $plan['linked_user_id'] === null || !$plan['shared'] || $plan['direction'] !== 'lent') {
+        if ($plan === null || $part === null || !$plan['shared'] || $plan['direction'] !== 'lent' || $plan['contact_id'] === null) {
             return;
         }
-        $this->notifier()->send((int)$plan['linked_user_id'], '✅ پرداخت ' . PlanView::partTitle($plan + ['seq' => $part['seq']]) . ' تایید و ثبت شد.'
-            . ($e['closed'] ? "\n🎉 همه‌ی اقساط این مورد پرداخت شد." : ''));
+        foreach ($this->repo()->sharedUserIds((int)$plan['contact_id']) as $friendId) {
+            $this->notifier()->send($friendId, '✅ پرداخت ' . PlanView::partTitle($plan + ['seq' => $part['seq']]) . ' تایید و ثبت شد.'
+                . ($e['closed'] ? "\n🎉 همه‌ی اقساط این مورد پرداخت شد." : ''));
+        }
     }
 
     /** @param array<string,mixed> $e */
     public function onPlanCreated(array $e): void
     {
         $plan = $this->repo()->raw((int)$e['plan_id']);
-        if ($plan === null || !$plan['shared'] || $plan['linked_user_id'] === null) {
+        if ($plan === null || !$plan['shared'] || $plan['contact_id'] === null) {
+            return;
+        }
+        $recipients = $this->repo()->sharedUserIds((int)$plan['contact_id']);
+        if ($recipients === []) {
             return;
         }
         $owner = UserRepo::displayName($this->users()->find((int)$plan['user_id']));
@@ -195,6 +201,8 @@ final class InstallmentHandler
             . ' (' . $you . ")\n💰 جمع: " . Money::format((int)$plan['total']) . ' تومان در ' . Fa::digits((string)$plan['n_parts']) . ' قسط'
             . ($first ? "\n📅 اولین سررسید: " . PlanView::due((string)$first['due_date']) : '')
             . "\nیادآوری‌ها را همین‌جا می‌گیری و بعد از پرداخت با «✅ پرداخت کردم» خبر می‌دهی.";
-        $this->notifier()->send((int)$plan['linked_user_id'], $t, Kb::inline([[Kb::btn('📅 اقساط من', 'i:list')]]));
+        foreach ($recipients as $friendId) {
+            $this->notifier()->send($friendId, $t, Kb::inline([[Kb::btn('📅 اقساط من', 'i:list')]]));
+        }
     }
 }

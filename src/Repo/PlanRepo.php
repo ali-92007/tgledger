@@ -32,7 +32,8 @@ final class PlanRepo
     }
 
     private const PLAN_SELECT =
-        'SELECT p.*, c.name AS contact_name, c.linked_user_id,
+        'SELECT p.*, c.name AS contact_name, c.linked_user_id, c.contact_type,
+                (SELECT COUNT(*) FROM organization_members om WHERE om.contact_id = c.id) AS member_count,
                 (SELECT COUNT(*) FROM installments i WHERE i.plan_id = p.id AND i.status = \'paid\') AS paid_n,
                 (SELECT COALESCE(SUM(i.amount), 0) FROM installments i WHERE i.plan_id = p.id AND i.status = \'paid\') AS paid_sum,
                 (SELECT COUNT(*) FROM installments i WHERE i.plan_id = p.id AND i.status <> \'paid\') AS remaining_n,
@@ -66,9 +67,11 @@ final class PlanRepo
     public function sharedFor(int $friendId): array
     {
         return $this->db->all(
-            self::PLAN_SELECT . ' WHERE c.linked_user_id = ? AND c.archived_at IS NULL AND p.shared = 1 AND p.cancelled_at IS NULL
+            self::PLAN_SELECT . ' WHERE (c.linked_user_id = ? OR EXISTS (
+                    SELECT 1 FROM organization_members om WHERE om.contact_id = c.id AND om.user_id = ?
+                )) AND c.archived_at IS NULL AND p.shared = 1 AND p.cancelled_at IS NULL
               ORDER BY (p.closed_at IS NOT NULL), p.id DESC LIMIT 300',
-            [$friendId]
+            [$friendId, $friendId]
         );
     }
 
@@ -76,8 +79,10 @@ final class PlanRepo
     public function findShared(int $friendId, int $id): ?array
     {
         return $this->db->one(
-            self::PLAN_SELECT . ' WHERE p.id = ? AND c.linked_user_id = ? AND c.archived_at IS NULL AND p.shared = 1 AND p.cancelled_at IS NULL',
-            [$id, $friendId]
+            self::PLAN_SELECT . ' WHERE p.id = ? AND (c.linked_user_id = ? OR EXISTS (
+                    SELECT 1 FROM organization_members om WHERE om.contact_id = c.id AND om.user_id = ?
+                )) AND c.archived_at IS NULL AND p.shared = 1 AND p.cancelled_at IS NULL',
+            [$id, $friendId, $friendId]
         );
     }
 
@@ -196,9 +201,23 @@ final class PlanRepo
         return $this->db->all(
             "SELECT i.*, p.kind, p.direction, p.title, p.n_parts, p.contact_id, p.user_id AS owner_id
                FROM installments i JOIN plans p ON p.id = i.plan_id JOIN contacts c ON c.id = p.contact_id
-              WHERE c.linked_user_id = ? AND c.archived_at IS NULL AND p.shared = 1 AND p.cancelled_at IS NULL AND i.status <> 'paid'
+              WHERE (c.linked_user_id = ? OR EXISTS (
+                    SELECT 1 FROM organization_members om WHERE om.contact_id = c.id AND om.user_id = ?
+                )) AND c.archived_at IS NULL AND p.shared = 1 AND p.cancelled_at IS NULL AND i.status <> 'paid'
               ORDER BY i.due_date, i.id LIMIT {$limit}",
-            [$friendId]
+            [$friendId, $friendId]
         );
+    }
+
+    /** @return list<int> */
+    public function sharedUserIds(int $contactId): array
+    {
+        $rows = $this->db->all(
+            'SELECT linked_user_id AS user_id FROM contacts WHERE id = ? AND linked_user_id IS NOT NULL
+             UNION
+             SELECT user_id FROM organization_members WHERE contact_id = ?',
+            [$contactId, $contactId]
+        );
+        return array_map(static fn($r) => (int)$r['user_id'], $rows);
     }
 }

@@ -18,8 +18,11 @@ final class ContactRepo
     }
 
     /** @return array<string,mixed> */
-    public function create(int $userId, string $name): array
+    public function create(int $userId, string $name, string $type = 'person'): array
     {
+        if (!in_array($type, ['person', 'organization'], true)) {
+            throw new UserError('نوع مخاطب نامعتبر است.');
+        }
         $name = Text::squash($name);
         if ($name === '') {
             throw new UserError('اسم نمی‌تواند خالی باشد.');
@@ -35,8 +38,8 @@ final class ContactRepo
             throw new UserError('به سقف تعداد افراد رسیدی.');
         }
         $id = $this->db->insert(
-            'INSERT INTO contacts (user_id, name, name_norm, created_at) VALUES (?, ?, ?, ?)',
-            [$userId, $name, $norm, time()]
+            'INSERT INTO contacts (user_id, name, name_norm, contact_type, created_at) VALUES (?, ?, ?, ?, ?)',
+            [$userId, $name, $norm, $type, time()]
         );
         return $this->find($userId, $id) ?? throw new \LogicException('contact insert');
     }
@@ -90,7 +93,10 @@ final class ContactRepo
     public function listWithBalance(int $userId): array
     {
         return $this->db->all(
-            'SELECT c.*, COALESCE(SUM(t.delta), 0) AS balance, COUNT(t.id) AS tx_count
+            'SELECT c.*, COALESCE(SUM(t.delta), 0) AS balance, COUNT(t.id) AS tx_count,
+                    CASE WHEN c.contact_type = \'organization\'
+                         THEN (SELECT COUNT(*) FROM organization_members om WHERE om.contact_id = c.id)
+                         ELSE (c.linked_user_id IS NOT NULL) END AS member_count
                FROM contacts c
                LEFT JOIN transactions t ON t.contact_id = c.id AND t.voided_at IS NULL
               WHERE c.user_id = ? AND c.archived_at IS NULL
@@ -116,10 +122,14 @@ final class ContactRepo
 
     public function archive(int $userId, int $id): void
     {
-        $this->db->exec(
-            'UPDATE contacts SET archived_at = ?, linked_user_id = NULL WHERE id = ? AND user_id = ? AND archived_at IS NULL',
-            [time(), $id, $userId]
-        );
+        $this->db->transaction(function () use ($userId, $id): void {
+            $this->db->exec('DELETE FROM organization_members WHERE contact_id = ? AND EXISTS (SELECT 1 FROM contacts WHERE id = ? AND user_id = ?)', [$id, $id, $userId]);
+            $this->db->exec('DELETE FROM invites WHERE contact_id = ? AND used_at IS NULL', [$id]);
+            $this->db->exec(
+                'UPDATE contacts SET archived_at = ?, linked_user_id = NULL WHERE id = ? AND user_id = ? AND archived_at IS NULL',
+                [time(), $id, $userId]
+            );
+        });
     }
 
     public function setNotify(int $userId, int $id, bool $on): void
@@ -134,32 +144,122 @@ final class ContactRepo
 
     public function unlinkByOwner(int $userId, int $id): void
     {
-        $this->db->exec('UPDATE contacts SET linked_user_id = NULL WHERE id = ? AND user_id = ?', [$id, $userId]);
+        $this->db->transaction(function () use ($userId, $id): void {
+            $this->db->exec(
+                'DELETE FROM organization_members WHERE contact_id = ? AND EXISTS (
+                    SELECT 1 FROM contacts WHERE id = ? AND user_id = ? AND contact_type = \'organization\'
+                )',
+                [$id, $id, $userId]
+            );
+            $this->db->exec(
+                'DELETE FROM invites WHERE contact_id = ? AND used_at IS NULL AND EXISTS (
+                    SELECT 1 FROM contacts WHERE id = ? AND user_id = ? AND contact_type = \'organization\'
+                )',
+                [$id, $id, $userId]
+            );
+            $this->db->exec(
+                'UPDATE contacts SET linked_user_id = NULL WHERE id = ? AND user_id = ? AND contact_type <> \'organization\'',
+                [$id, $userId]
+            );
+        });
     }
 
     public function unlinkByFriend(int $friendId, int $id): bool
     {
-        return $this->db->exec('UPDATE contacts SET linked_user_id = NULL WHERE id = ? AND linked_user_id = ?', [$id, $friendId]) > 0;
+        $removed = $this->db->exec('DELETE FROM organization_members WHERE contact_id = ? AND user_id = ?', [$id, $friendId]);
+        return $removed > 0 || $this->db->exec('UPDATE contacts SET linked_user_id = NULL WHERE id = ? AND linked_user_id = ?', [$id, $friendId]) > 0;
+    }
+
+    public function addOrganizationMember(int $contactId, int $userId): bool
+    {
+        return $this->db->exec(
+            'INSERT OR IGNORE INTO organization_members (contact_id, user_id, created_at) VALUES (?, ?, ?)',
+            [$contactId, $userId, time()]
+        ) > 0;
+    }
+
+    public function hasOrganizationMember(int $contactId, int $userId): bool
+    {
+        return (int)$this->db->val('SELECT COUNT(*) FROM organization_members WHERE contact_id = ? AND user_id = ?', [$contactId, $userId]) > 0;
+    }
+
+    public function removeOrganizationMember(int $ownerId, int $contactId, int $memberId): bool
+    {
+        return $this->db->exec(
+            'DELETE FROM organization_members
+              WHERE contact_id = ? AND user_id = ?
+                AND EXISTS (SELECT 1 FROM contacts WHERE id = ? AND user_id = ? AND contact_type = \'organization\' AND archived_at IS NULL)',
+            [$contactId, $memberId, $contactId, $ownerId]
+        ) > 0;
+    }
+
+    public function memberCount(int $contactId): int
+    {
+        $contact = $this->raw($contactId);
+        if ($contact === null) {
+            return 0;
+        }
+        return $contact['contact_type'] === 'organization'
+            ? (int)$this->db->val('SELECT COUNT(*) FROM organization_members WHERE contact_id = ?', [$contactId])
+            : ($contact['linked_user_id'] !== null ? 1 : 0);
+    }
+
+    /** @return list<array{id:int,first_name:string,last_name:string,username:?string}> */
+    public function membersForOwner(int $ownerId, int $contactId): array
+    {
+        $contact = $this->find($ownerId, $contactId);
+        if ($contact === null) {
+            return [];
+        }
+        if ($contact['contact_type'] === 'organization') {
+            return $this->db->all(
+                'SELECT u.id, u.first_name, u.last_name, u.username
+                   FROM organization_members om JOIN users u ON u.id = om.user_id
+                  WHERE om.contact_id = ? ORDER BY u.first_name, u.id',
+                [$contactId]
+            );
+        }
+        if ($contact['linked_user_id'] === null) {
+            return [];
+        }
+        return $this->db->all(
+            'SELECT id, first_name, last_name, username FROM users WHERE id = ?',
+            [(int)$contact['linked_user_id']]
+        );
+    }
+
+    /** @return list<int> */
+    public function shareRecipients(int $contactId): array
+    {
+        $rows = $this->db->all(
+            'SELECT linked_user_id AS user_id FROM contacts WHERE id = ? AND linked_user_id IS NOT NULL
+             UNION
+             SELECT user_id FROM organization_members WHERE contact_id = ?',
+            [$contactId, $contactId]
+        );
+        return array_map(static fn($r) => (int)$r['user_id'], $rows);
     }
 
     // ---- the friend's side -------------------------------------------------------------------
 
     private const SHARED_SELECT =
-        'SELECT c.id, c.name, c.user_id AS owner_id, c.notify, u.first_name, u.last_name, u.username,
+        'SELECT c.id, c.name, c.contact_type, c.user_id AS owner_id, c.notify, u.first_name, u.last_name, u.username,
                 COALESCE((SELECT SUM(t.delta) FROM transactions t WHERE t.contact_id = c.id AND t.voided_at IS NULL), 0) AS balance
            FROM contacts c JOIN users u ON u.id = c.user_id
-          WHERE c.linked_user_id = ? AND c.archived_at IS NULL';
+          WHERE (c.linked_user_id = ? OR EXISTS (
+                    SELECT 1 FROM organization_members om WHERE om.contact_id = c.id AND om.user_id = ?
+                )) AND c.archived_at IS NULL';
 
     /** Accounts other people share with $friendId. @return list<array<string,mixed>> */
     public function sharedFor(int $friendId): array
     {
-        return $this->db->all(self::SHARED_SELECT . ' ORDER BY u.first_name, c.id', [$friendId]);
+        return $this->db->all(self::SHARED_SELECT . ' ORDER BY u.first_name, c.id', [$friendId, $friendId]);
     }
 
     /** @return array<string,mixed>|null */
     public function findShared(int $friendId, int $contactId): ?array
     {
-        return $this->db->one(self::SHARED_SELECT . ' AND c.id = ?', [$friendId, $contactId]);
+        return $this->db->one(self::SHARED_SELECT . ' AND c.id = ?', [$friendId, $friendId, $contactId]);
     }
 
     /** Any contact row regardless of owner (internal use by services/listeners). */

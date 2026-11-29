@@ -240,6 +240,27 @@ CREATE TABLE browser_sessions (
     CONSTRAINT fk_browser_sessions_user FOREIGN KEY (user_id) REFERENCES users(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 SQL],
+            'core_005_organizations' => ['sqlite' => <<<'SQL'
+ALTER TABLE contacts ADD COLUMN contact_type TEXT NOT NULL DEFAULT 'person';
+CREATE TABLE organization_members (
+    contact_id INTEGER NOT NULL REFERENCES contacts(id),
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (contact_id, user_id)
+);
+CREATE INDEX ix_org_members_user ON organization_members(user_id, contact_id);
+SQL, 'mysql' => <<<'SQL'
+ALTER TABLE contacts ADD COLUMN contact_type VARCHAR(16) NOT NULL DEFAULT 'person';
+CREATE TABLE organization_members (
+    contact_id BIGINT NOT NULL,
+    user_id BIGINT NOT NULL,
+    created_at BIGINT NOT NULL,
+    PRIMARY KEY (contact_id, user_id),
+    KEY ix_org_members_user (user_id, contact_id),
+    CONSTRAINT fk_org_members_contact FOREIGN KEY (contact_id) REFERENCES contacts(id),
+    CONSTRAINT fk_org_members_user FOREIGN KEY (user_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+SQL],
         ];
     }
 

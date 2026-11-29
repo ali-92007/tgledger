@@ -27,8 +27,11 @@ onMounted(async () => {
   </div>
   <div v-else class="list">
     <button v-for="a in accounts" :key="a.id" class="row" @click="router.push(`/shared/${a.id}`)">
-      <span class="avatar" :class="friendTone(a.balance)">{{ initial(a.owner.name) }}</span>
-      <span class="who"><span class="name" style="display: block">{{ a.owner.name }}</span></span>
+      <span class="avatar" :class="friendTone(a.balance)">{{ initial(a.name) }}</span>
+      <span class="who">
+        <span class="name" style="display: block">{{ a.name }}</span>
+        <span v-if="a.contact_type === 'organization'" class="sub">سازمان · اشتراک چندنفره</span>
+      </span>
       <span class="amt">
         <span class="n" :class="'t-' + friendTone(a.balance)" style="display: block">{{ a.balance ? compact(a.balance) : '—' }}</span>
         <span class="w">{{ friendWord(a.balance) }}</span>

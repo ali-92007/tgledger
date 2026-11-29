@@ -72,7 +72,7 @@ final class InstallmentsApi
             'closed' => $p['closed_at'] !== null,
             'shared' => (bool)$p['shared'],
             'in_ledger' => (bool)$p['in_ledger'],
-            'linked' => $p['linked_user_id'] !== null,
+            'linked' => $p['linked_user_id'] !== null || (int)($p['member_count'] ?? 0) > 0,
             'remind_before' => (int)$p['remind_before'],
             'ref_no' => $p['ref_no'] !== null ? (string)$p['ref_no'] : null,
             'note' => $p['note'] !== null ? (string)$p['note'] : null,

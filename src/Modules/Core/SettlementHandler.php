@@ -180,13 +180,19 @@ final class SettlementHandler extends BaseHandler
     public function onSettled(array $e): void
     {
         $contact = $this->contacts()->raw((int)$e['contact_id']);
-        if ($contact === null || $contact['linked_user_id'] === null || !$contact['notify']) {
+        if ($contact === null || !$contact['notify']) {
+            return;
+        }
+        $recipients = $this->contacts()->shareRecipients((int)$contact['id']);
+        if ($recipients === []) {
             return;
         }
         $owner = \App\Repo\UserRepo::displayName($this->users()->find((int)$e['user_id']));
-        $this->notifier()->send(
-            (int)$contact['linked_user_id'],
-            '✅ حساب شما با <b>' . Text::e($owner) . '</b> تسویه شد: <b>' . Text::e((string)$e['title']) . '</b>'
-        );
+        foreach ($recipients as $recipient) {
+            $this->notifier()->send(
+                $recipient,
+                '✅ حساب شما با <b>' . Text::e($owner) . '</b> تسویه شد: <b>' . Text::e((string)$e['title']) . '</b>'
+            );
+        }
     }
 }

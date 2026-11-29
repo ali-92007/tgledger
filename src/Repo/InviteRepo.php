@@ -13,9 +13,11 @@ final class InviteRepo
     {
     }
 
-    public function create(int $ownerId, int $contactId): string
+    public function create(int $ownerId, int $contactId, bool $multiPending = false): string
     {
-        $this->db->exec('DELETE FROM invites WHERE contact_id = ? AND used_at IS NULL', [$contactId]);
+        if (!$multiPending) {
+            $this->db->exec('DELETE FROM invites WHERE contact_id = ? AND used_at IS NULL', [$contactId]);
+        }
         $token = bin2hex(random_bytes(8));
         $this->db->exec(
             'INSERT INTO invites (token, owner_id, contact_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)',
@@ -28,7 +30,7 @@ final class InviteRepo
     public function live(string $token): ?array
     {
         return $this->db->one(
-            'SELECT i.*, c.name AS contact_name, c.linked_user_id, c.archived_at,
+            'SELECT i.*, c.name AS contact_name, c.contact_type, c.linked_user_id, c.archived_at,
                     u.first_name, u.last_name, u.username
                FROM invites i JOIN contacts c ON c.id = i.contact_id JOIN users u ON u.id = i.owner_id
               WHERE i.token = ? AND i.used_at IS NULL AND i.expires_at > ?',
@@ -36,9 +38,12 @@ final class InviteRepo
         );
     }
 
-    public function markUsed(string $token, int $userId): void
+    public function markUsed(string $token, int $userId): bool
     {
-        $this->db->exec('UPDATE invites SET used_at = ?, used_by = ? WHERE token = ?', [time(), $userId, $token]);
+        return $this->db->exec(
+            'UPDATE invites SET used_at = ?, used_by = ? WHERE token = ? AND used_at IS NULL AND expires_at > ?',
+            [time(), $userId, $token, time()]
+        ) > 0;
     }
 
     public function revoke(string $token): void

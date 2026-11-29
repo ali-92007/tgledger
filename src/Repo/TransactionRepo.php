@@ -117,8 +117,11 @@ final class TransactionRepo
     {
         return (int)$this->db->val(
             'SELECT COUNT(*) FROM transactions t JOIN contacts c ON c.id = t.contact_id
-              WHERE c.id = ? AND c.linked_user_id = ? AND c.archived_at IS NULL AND t.voided_at IS NULL AND t.settlement_id IS NULL',
-            [$contactId, $friendId]
+              WHERE c.id = ? AND c.archived_at IS NULL AND t.voided_at IS NULL AND t.settlement_id IS NULL
+                AND (c.linked_user_id = ? OR EXISTS (
+                    SELECT 1 FROM organization_members om WHERE om.contact_id = c.id AND om.user_id = ?
+                ))',
+            [$contactId, $friendId, $friendId]
         );
     }
 
@@ -133,9 +136,12 @@ final class TransactionRepo
                        c.linked_user_id, c.archived_at,
                        SUM(t.delta) OVER (PARTITION BY t.contact_id ORDER BY t.id) AS running
                   FROM transactions t JOIN contacts c ON c.id = t.contact_id
-                 WHERE t.contact_id = ? AND t.voided_at IS NULL AND t.settlement_id IS NULL
-             ) AS q WHERE linked_user_id = ? AND archived_at IS NULL ORDER BY id DESC LIMIT {$limit} OFFSET {$offset}",
-            [$contactId, $friendId]
+                 WHERE t.contact_id = ? AND t.voided_at IS NULL AND t.settlement_id IS NULL AND c.archived_at IS NULL
+                   AND (c.linked_user_id = ? OR EXISTS (
+                       SELECT 1 FROM organization_members om WHERE om.contact_id = c.id AND om.user_id = ?
+                   ))
+             ) AS q ORDER BY id DESC LIMIT {$limit} OFFSET {$offset}",
+            [$contactId, $friendId, $friendId]
         );
     }
 

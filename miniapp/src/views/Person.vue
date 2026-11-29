@@ -22,7 +22,7 @@ const page = ref(1)
 const pages = ref(1)
 const loading = ref(true)
 const error = ref('')
-const sheet = ref(null) // add | sub | rename | more | invite | settle
+const sheet = ref(null) // add | sub | rename | more | invite | members | settle
 const scope = ref('open') // open | all | <settlement id>
 const settle = ref({ ok: false })
 const settlements = ref([])
@@ -30,11 +30,13 @@ const settleTitle = ref('')
 const settleBusy = ref(false)
 const settleError = ref('')
 const inviteUrl = ref('')
+const members = ref([])
 
 async function load(p = 1) {
   try {
     const res = await api.get(`/people/${id.value}`, { page: p, scope: scope.value })
     person.value = res.person
+    members.value = res.members || []
     settle.value = res.settle
     settlements.value = res.settlements
     rows.value = p === 1 ? res.transactions.rows : [...rows.value, ...res.transactions.rows]
@@ -125,6 +127,20 @@ async function makeInvite() {
   }
 }
 
+async function removeMember(member) {
+  const memberName = [member.first_name, member.last_name].filter(Boolean).join(' ') || `@${member.username || member.id}`
+  if (!(await confirmDialog(`دسترسی ${memberName} به سازمان قطع شود؟`))) return
+  try {
+    const res = await api.post(`/people/${id.value}/members/${member.id}/remove`)
+    members.value = res.members
+    person.value = { ...person.value, member_count: res.members.length, linked: res.members.length > 0 }
+    toast('دسترسی عضو قطع شد')
+    refreshAll()
+  } catch (e) {
+    toast(e.message, 'err')
+  }
+}
+
 async function unlink() {
   sheet.value = null
   if (!(await confirmDialog(`اتصال ${person.value.name} قطع شود؟ دیگر حسابش را نمی‌بیند.`))) return
@@ -176,7 +192,10 @@ async function copyInvite() {
 
   <template v-else-if="person">
     <section class="hero">
-      <div class="who">{{ person.linked ? `متصل به ${person.linked_name}` : 'مانده حساب' }}</div>
+      <div class="who">
+        <template v-if="person.contact_type === 'organization'">سازمان · {{ num(person.member_count) }} عضو</template>
+        <template v-else>{{ person.linked ? `متصل به ${person.linked_name}` : 'مانده حساب' }}</template>
+      </div>
       <div class="big" :class="'t-' + tone(b)">
         {{ b === 0 ? 'تسویه' : fmt(b) }}<small v-if="b !== 0">تومان {{ ownerWord(b) }}</small>
       </div>
@@ -222,10 +241,15 @@ async function copyInvite() {
 
   <Sheet v-if="sheet === 'more'" :title="person.name" @close="sheet = null">
     <button class="menu-item" @click="sheet = 'rename'"><Icon name="edit" />تغییر نام</button>
-    <button v-if="!person.linked" class="menu-item" @click="makeInvite"><Icon name="link" />لینک دعوت (دوستت حسابش را ببیند)</button>
-    <template v-else>
-      <button class="menu-item" @click="toggleNotify"><Icon name="bell" />اعلان به او: {{ person.notify ? 'روشن' : 'خاموش' }}</button>
-      <button class="menu-item" @click="unlink"><Icon name="close" />قطع اتصال</button>
+    <button v-if="person.contact_type === 'organization' || !person.linked" class="menu-item" @click="makeInvite">
+      <Icon name="link" />{{ person.contact_type === 'organization' ? 'دعوت عضو سازمان' : 'لینک دعوت (دوستت حسابش را ببیند)' }}
+    </button>
+    <button v-if="person.contact_type === 'organization'" class="menu-item" @click="sheet = 'members'">
+      <Icon name="people" />اعضای سازمان ({{ num(person.member_count) }})
+    </button>
+    <template v-if="person.linked">
+      <button class="menu-item" @click="toggleNotify"><Icon name="bell" />اعلان به {{ person.contact_type === 'organization' ? 'اعضا' : 'او' }}: {{ person.notify ? 'روشن' : 'خاموش' }}</button>
+      <button v-if="person.contact_type !== 'organization'" class="menu-item" @click="unlink"><Icon name="close" />قطع اتصال</button>
     </template>
     <button class="menu-item" @click="exportFile"><Icon name="sheet" />اکسل «{{ scopeLabel }}» در چت ربات</button>
     <button v-if="settle.ok" class="menu-item" @click="openSettle"><Icon name="check" />تسویه حساب با عنوان</button>
@@ -243,11 +267,31 @@ async function copyInvite() {
   </Sheet>
 
   <Sheet v-if="sheet === 'invite'" title="لینک دعوت" @close="sheet = null">
-    <p class="muted" style="margin-bottom: 10px">این لینک را فقط برای خودش بفرست. ۷ روز اعتبار دارد و یک‌بار مصرف است. او فقط همین حساب را می‌بیند و برای ثبت پرداخت به تایید تو نیاز دارد.</p>
+    <p class="muted" style="margin-bottom: 10px">
+      این لینک {{ person.contact_type === 'organization' ? 'برای یک عضو' : 'فقط برای دوستت' }} است؛ ۷ روز اعتبار دارد و یک‌بار مصرف است.
+      {{ person.contact_type === 'organization' ? 'برای هر عضو لینک جداگانه بساز.' : '' }}
+      او فقط همین حساب را می‌بیند و برای ثبت پرداخت به تایید تو نیاز دارد.
+    </p>
     <div class="linkbox">{{ inviteUrl }}</div>
     <div class="actions" style="padding: 14px 0 0">
-      <button class="btn btn-accent grow" @click="shareLink(inviteUrl, `حساب ما در دفتر حساب: ${person.name}`)">ارسال در تلگرام</button>
+      <button class="btn btn-accent grow" @click="shareLink(inviteUrl, `${person.contact_type === 'organization' ? 'دعوت به سازمان' : 'حساب ما در دفتر حساب'}: ${person.name}`)">ارسال در تلگرام</button>
       <button class="btn btn-ghost grow" @click="copyInvite">کپی لینک</button>
+    </div>
+  </Sheet>
+
+  <Sheet v-if="sheet === 'members'" :title="`اعضای ${person.name}`" @close="sheet = null">
+    <div v-if="!members.length" class="empty" style="padding: 20px">
+      <strong>هنوز عضوی دعوت نشده</strong>
+      از منوی سازمان «دعوت عضو سازمان» را بزن و برای هر نفر یک لینک بساز.
+    </div>
+    <div v-else class="list">
+      <div v-for="m in members" :key="m.id" class="row org-member">
+        <span class="who">
+          <span class="name" style="display: block">{{ [m.first_name, m.last_name].filter(Boolean).join(' ') || `@${m.username || m.id}` }}</span>
+          <span class="sub">{{ m.username ? '@' + m.username : `شناسه ${m.id}` }}</span>
+        </span>
+        <button class="mini" type="button" @click="removeMember(m)">قطع دسترسی</button>
+      </div>
     </div>
   </Sheet>
 </template>

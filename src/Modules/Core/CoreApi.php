@@ -44,6 +44,7 @@ final class CoreApi
         $r->post('/people/{id}/delete', [$this, 'deletePerson']);
         $r->post('/people/{id}/invite', [$this, 'invite']);
         $r->post('/people/{id}/unlink', [$this, 'unlink']);
+        $r->post('/people/{id}/members/{memberId}/remove', [$this, 'removeMember']);
         $r->post('/people/{id}/settle', [$this, 'settle']);
         $r->get('/people/{id}/settlements', [$this, 'settlements']);
 
@@ -76,15 +77,21 @@ final class CoreApi
     private function person(array $p, ?int $balance = null): array
     {
         $linkedName = null;
-        if ($p['linked_user_id'] !== null) {
+        if (($p['contact_type'] ?? 'person') === 'person' && $p['linked_user_id'] !== null) {
             $linkedName = UserRepo::displayName($this->users()->find((int)$p['linked_user_id']));
         }
+        $memberCount = array_key_exists('member_count', $p)
+            ? (int)$p['member_count']
+            : $this->contacts()->memberCount((int)$p['id']);
+        $type = (string)($p['contact_type'] ?? 'person');
         return [
             'id' => (int)$p['id'],
             'name' => (string)$p['name'],
+            'contact_type' => $type,
             'balance' => $balance ?? (int)($p['balance'] ?? 0),
             'tx_count' => (int)($p['tx_count'] ?? 0),
-            'linked' => $p['linked_user_id'] !== null,
+            'linked' => $memberCount > 0,
+            'member_count' => $memberCount,
             'linked_name' => $linkedName,
             'notify' => (bool)$p['notify'],
         ];
@@ -190,7 +197,7 @@ final class CoreApi
 
     public function createPerson(ApiContext $c): array
     {
-        $p = $this->contacts()->create($c->userId(), $c->str('name'));
+        $p = $this->contacts()->create($c->userId(), $c->str('name'), $c->str('contact_type', 'person'));
         return ['person' => $this->person($p, 0)];
     }
 
@@ -203,6 +210,7 @@ final class CoreApi
         $svc = $this->di->get(SettlementService::class);
         return [
             'person' => $this->person($p, $this->ledger()->balance((int)$p['id'])),
+            'members' => $this->contacts()->membersForOwner($c->userId(), (int)$p['id']),
             'transactions' => $this->txPage($page),
             'scope' => $scope === null ? 'open' : (string)$scope,
             'settle' => $svc->status($c->userId(), (int)$p['id']),
@@ -255,6 +263,16 @@ final class CoreApi
         return ['ok' => true];
     }
 
+    public function removeMember(ApiContext $c): array
+    {
+        $p = $this->ownedPerson($c);
+        if ($p['contact_type'] !== 'organization'
+            || !$this->contacts()->removeOrganizationMember($c->userId(), (int)$p['id'], $c->id('memberId'))) {
+            throw new ApiException('عضو سازمان پیدا نشد.', 404);
+        }
+        return ['members' => $this->contacts()->membersForOwner($c->userId(), (int)$p['id'])];
+    }
+
     public function transactions(ApiContext $c): array
     {
         $cid = $c->int('contact_id', 0, 0);
@@ -292,9 +310,12 @@ final class CoreApi
 
     private function account(array $s): array
     {
+        $organization = ($s['contact_type'] ?? 'person') === 'organization';
         return [
             'id' => (int)$s['id'],
             'owner' => ['id' => (int)$s['owner_id'], 'name' => UserRepo::displayName($s)],
+            'name' => $organization ? (string)$s['name'] : UserRepo::displayName($s),
+            'contact_type' => $organization ? 'organization' : 'person',
             'balance' => (int)$s['balance'],
         ];
     }

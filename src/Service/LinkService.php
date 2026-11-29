@@ -23,10 +23,10 @@ final class LinkService
     public function createInvite(int $ownerId, int $contactId): string
     {
         $c = $this->contacts->find($ownerId, $contactId) ?? throw new UserError('شخص پیدا نشد.');
-        if ($c['linked_user_id'] !== null) {
+        if ($c['contact_type'] !== 'organization' && $c['linked_user_id'] !== null) {
             throw new UserError('این شخص قبلاً وصل شده است.');
         }
-        return $this->invites->create($ownerId, $contactId);
+        return $this->invites->create($ownerId, $contactId, $c['contact_type'] === 'organization');
     }
 
     /** @return array<string,mixed> */
@@ -47,11 +47,25 @@ final class LinkService
             if ((int)$inv['owner_id'] === $friendId) {
                 throw new UserError('این لینک را برای دوستت بفرست، نه خودت 🙂');
             }
-            if ($inv['linked_user_id'] !== null) {
-                throw new UserError('این حساب قبلاً به کسی وصل شده است.');
+            if ($inv['contact_type'] === 'organization') {
+                if ($this->contacts->hasOrganizationMember((int)$inv['contact_id'], $friendId)) {
+                    throw new UserError('تو قبلاً عضو این سازمان شده‌ای.');
+                }
+                if (!$this->invites->markUsed($token, $friendId)) {
+                    throw new UserError('این لینک دعوت قبلاً استفاده شده است.');
+                }
+                if (!$this->contacts->addOrganizationMember((int)$inv['contact_id'], $friendId)) {
+                    throw new UserError('تو قبلاً عضو این سازمان شده‌ای.');
+                }
+            } else {
+                if ($inv['linked_user_id'] !== null) {
+                    throw new UserError('این حساب قبلاً به کسی وصل شده است.');
+                }
+                if (!$this->invites->markUsed($token, $friendId)) {
+                    throw new UserError('این لینک دعوت قبلاً استفاده شده است.');
+                }
+                $this->contacts->link((int)$inv['contact_id'], $friendId);
             }
-            $this->contacts->link((int)$inv['contact_id'], $friendId);
-            $this->invites->markUsed($token, $friendId);
             $this->users->markInvited($friendId);
             return $inv;
         });
