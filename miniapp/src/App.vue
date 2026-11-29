@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from './components/Icon.vue'
 import { store, loadMe } from './store'
-import { tg, currentScheme, paintChrome } from './tg'
+import { tg, currentScheme, paintChrome, initData } from './tg'
 
 const route = useRoute()
 const router = useRouter()
@@ -34,7 +34,8 @@ onMounted(async () => {
   try {
     await loadMe()
   } catch (e) {
-    fatal.value = e.status === 401 ? 'برای استفاده، مینی‌اپ را از داخل ربات در تلگرام باز کن.' : e.message
+    // 401 with no launch data = opened in a normal browser; with launch data the server's own reason is shown.
+    fatal.value = e.status === 401 && !initData() ? 'برای استفاده، مینی‌اپ را از داخل ربات در تلگرام باز کن.' : e.message
   }
 })
 </script>

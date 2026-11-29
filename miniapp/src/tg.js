@@ -1,5 +1,15 @@
 // Telegram WebApp helpers that degrade gracefully when opened in a normal browser.
-export const tg = window.Telegram?.WebApp || null
+export let tg = window.Telegram?.WebApp || null
+
+/** Re-read window.Telegram after the async helper script finished (live binding for importers). */
+export function refreshTelegram() {
+  tg = window.Telegram?.WebApp || null
+}
+
+/** Signed launch data: from the helper when available, otherwise from the URL hash captured in index.html. */
+export function initData() {
+  return tg?.initData || window.__tgInitData || ''
+}
 
 export function initTelegram() {
   if (!tg) return

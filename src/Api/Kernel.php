@@ -62,7 +62,7 @@ final class Kernel
                 }
             }
 
-            $user = $this->authenticate($h);
+            $user = $this->authenticate($h, $query);
             [$handler, $params] = $match;
             $out = $handler(new ApiContext($user, $params, $query, $data));
             return $out instanceof Response ? $out : new Response(200, $out);
@@ -77,7 +77,7 @@ final class Kernel
     }
 
     /** @param array<string,string> $h lower-cased headers @return array<string,mixed> */
-    private function authenticate(array $h): array
+    private function authenticate(array $h, array $query = []): array
     {
         $cfg = $this->di->get(Config::class);
         $from = null;
@@ -97,6 +97,9 @@ final class Kernel
             $raw = (string)($h['x-init-data'] ?? '');
             if ($raw === '' && isset($h['authorization']) && str_starts_with($h['authorization'], 'tma ')) {
                 $raw = substr($h['authorization'], 4);
+            }
+            if ($raw === '' && isset($query['_tma']) && is_string($query['_tma'])) {
+                $raw = $query['_tma'];   // last resort when the host strips custom headers
             }
             $from = InitData::validate($raw, (string)$cfg->get('BOT_TOKEN', ''));
         }

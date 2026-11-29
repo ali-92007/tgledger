@@ -184,6 +184,8 @@ $other = req(A, 'POST', '/people', ['name' => 'مریم'])[1]['person']['id'];
 check(req(A, 'POST', '/export', ['contact_id' => $other, 'scope' => (string)$sid])[0] === 422, 'settlement of another person is rejected');
 
 echo "Installments (وام / چک / قرض)\n";
+preg_match('#start=i_([0-9a-f]{16})$#', req(A, 'POST', "/people/{$ali}/invite")[1]['url'] ?? '', $mm);
+$app->di->get(\App\Service\LinkService::class)->accept(B, $mm[1] ?? '');   // B (who left earlier) is linked again
 $balAli0 = req(A, 'GET', "/people/{$ali}")[1]['person']['balance'];
 [$s, $r] = req(A, 'POST', '/plans', ['kind' => 'loan', 'direction' => 'lent', 'title' => 'وام ماشین', 'contact_id' => $ali,
     'first_due' => '1405/10/10', 'count' => 3, 'amount' => 100000, 'remind_before' => 1]);
@@ -237,7 +239,7 @@ check($r['closed'] === true && $r['plan']['closed'] === true, 'last part closes 
 
 // own plan of a user without any contact (B tracks his own cheque)
 [$s, $r] = req(B, 'POST', '/plans', ['kind' => 'cheque', 'direction' => 'borrowed', 'title' => 'چک اجاره', 'ref_no' => '123456',
-    'parts' => [['due' => '1405/09/07', 'amount' => 5000000]]]);
+    'parts' => [['due' => \App\Support\Jalali::shortIso(\App\Support\Jalali::todayIso()), 'amount' => 5000000]]]);
 $chq = $r['plan']['parts'][0]['id'] ?? 0;
 check($s === 200 && $r['plan']['side'] === 'pay' && $r['plan']['contact_id'] === null && $r['plan']['ref_no'] === '123456', 'a user can register his own cheque');
 check(req(A, 'POST', "/installments/{$chq}/paid")[0] === 422, "A cannot touch B's own cheque");
@@ -257,10 +259,11 @@ check(isset($sentTo[B]) === true && $res['parts'] >= 1, 'reminder run reports wh
 check($rem->run(null, true)['parts'] === 0, 'the same day is never reminded twice');
 req(A, 'POST', "/installments/{$todayPart}/paid");
 
+$nPlans = count(req(A, 'GET', '/plans')[1]['plans']);
 $pc = req(A, 'POST', '/plans', ['title' => 'x', 'contact_id' => $ali, 'first_due' => '1406/01/01', 'count' => 2, 'amount' => 7000])[1]['plan'];
 $balNow = req(A, 'GET', "/people/{$ali}")[1]['person']['balance'];
 check(req(A, 'POST', "/plans/{$pc['id']}/cancel")[0] === 200 && req(A, 'GET', "/people/{$ali}")[1]['person']['balance'] === $balNow - 14000, 'cancelling an unpaid plan voids its ledger row');
-check(count(req(A, 'GET', '/plans')[1]['plans']) === 4, 'cancelled plans disappear from the list');
+check(count(req(A, 'GET', '/plans')[1]['plans']) === $nPlans, 'cancelled plans disappear from the list');
 
 echo "Export & access policy\n";
 $before = count($tg->sent);

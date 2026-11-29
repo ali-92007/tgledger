@@ -3,7 +3,11 @@ import './styles.css'
 import { createApp } from 'vue'
 import App from './App.vue'
 import router from './router'
-import { initTelegram } from './tg'
+import { initTelegram, refreshTelegram } from './tg'
 
-initTelegram()
-createApp(App).use(router).mount('#app')
+// The Telegram helper script loads asynchronously (index.html); wait for it, but never longer than 3 s.
+Promise.resolve(window.__tgReady).then(() => {
+  refreshTelegram()
+  initTelegram()
+  createApp(App).use(router).mount('#app')
+})
