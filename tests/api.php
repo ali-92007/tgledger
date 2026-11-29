@@ -50,6 +50,18 @@ function initData(int $uid, string $name = 'کاربر', ?int $authDate = null):
     ], TOKEN);
 }
 
+/** @param array<string,string|int> $fields @return array<string,string|int> */
+function telegramWidgetData(array $fields, string $token = TOKEN): array
+{
+    ksort($fields, SORT_STRING);
+    $lines = [];
+    foreach ($fields as $key => $value) {
+        $lines[] = $key . '=' . $value;
+    }
+    $fields['hash'] = hash_hmac('sha256', implode("\n", $lines), hash('sha256', $token, true));
+    return $fields;
+}
+
 /** @return array{0:int,1:array} */
 function req(?int $uid, string $method, string $path, ?array $body = null, array $query = [], ?string $rawInit = null): array
 {
@@ -74,6 +86,20 @@ $other = InitData::sign(['auth_date' => (string)time(), 'user' => ['id' => A, 'f
 check(req(null, 'GET', '/me', null, [], $other)[0] === 401, 'signed with another bot token → 401');
 check(req(null, 'GET', '/me', null, [], initData(A, 'x', time() - 90000))[0] === 401, 'expired initData → 401');
 check(req(A, 'GET', '/me')[0] === 200, 'valid initData → 200');
+$widget = telegramWidgetData(['id' => 1004, 'first_name' => 'Browser', 'username' => 'browser_user', 'auth_date' => time()]);
+$widgetResponse = $kernel->handle('POST', '/auth/telegram', [], [], json_encode($widget));
+preg_match('/tgledger_session=([a-f0-9]{64})/', $widgetResponse->headers['Set-Cookie'] ?? '', $sessionMatch);
+$browserCookie = 'tgledger_session=' . ($sessionMatch[1] ?? '');
+check($widgetResponse->status === 200 && isset($sessionMatch[1]), 'valid Telegram Login Widget data creates an HttpOnly session cookie');
+$browserMe = $kernel->handle('GET', '/me', ['Cookie' => $browserCookie], [], '');
+check($browserMe->status === 200 && json_decode($browserMe->json(), true)['user']['id'] === 1004, 'browser session authenticates protected API routes');
+$badWidget = $widget;
+$badWidget['first_name'] = 'forged';
+check($kernel->handle('POST', '/auth/telegram', [], [], json_encode($badWidget))->status === 401, 'tampered Telegram Login Widget data → 401');
+$staleWidget = telegramWidgetData(['id' => 1004, 'first_name' => 'Browser', 'auth_date' => time() - 301]);
+check($kernel->handle('POST', '/auth/telegram', [], [], json_encode($staleWidget))->status === 401, 'stale Telegram Login Widget data → 401');
+$logout = $kernel->handle('POST', '/auth/logout', ['Cookie' => $browserCookie], [], '{}');
+check($logout->status === 200 && $kernel->handle('GET', '/me', ['Cookie' => $browserCookie], [], '')->status === 401, 'browser logout revokes the session');
 $hdr = $kernel->handle('GET', '/me', ['Authorization' => 'tma ' . initData(A)], [], '');
 check($hdr->status === 200, 'Authorization: tma … also accepted');
 $dev = $kernel->handle('GET', '/me', ['X-Dev-Auth' => ':1001'], [], '');

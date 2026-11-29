@@ -6,6 +6,7 @@ namespace App\Api;
 use App\Core\Config;
 use App\Core\Container;
 use App\Core\Logger;
+use App\Repo\BrowserSessionRepo;
 use App\Repo\UserRepo;
 use App\Service\AccessPolicy;
 use App\Support\UserError;
@@ -62,9 +63,9 @@ final class Kernel
                 }
             }
 
-            $user = $this->authenticate($h, $query);
-            [$handler, $params] = $match;
-            $out = $handler(new ApiContext($user, $params, $query, $data));
+            [$handler, $params, $public] = $match;
+            $auth = $public ? ['user' => [], 'session_hash' => null] : $this->authenticate($h, $query);
+            $out = $handler(new ApiContext($auth['user'], $params, $query, $data, $auth['session_hash']));
             return $out instanceof Response ? $out : new Response(200, $out);
         } catch (ApiException $e) {
             return new Response($e->status, ['error' => $e->getMessage()]);
@@ -76,11 +77,15 @@ final class Kernel
         }
     }
 
-    /** @param array<string,string> $h lower-cased headers @return array<string,mixed> */
+    /**
+     * @param array<string,string> $h lower-cased headers
+     * @return array{user:array<string,mixed>,session_hash:?string}
+     */
     private function authenticate(array $h, array $query = []): array
     {
         $cfg = $this->di->get(Config::class);
         $from = null;
+        $sessionHash = null;
 
         // Local development only: set API_DEV_TOKEN in .env, then send  X-Dev-Auth: <token>:<telegramUserId>
         $devToken = (string)$cfg->get('API_DEV_TOKEN', '');
@@ -101,13 +106,24 @@ final class Kernel
             if ($raw === '' && isset($query['_tma']) && is_string($query['_tma'])) {
                 $raw = $query['_tma'];   // last resort when the host strips custom headers
             }
-            $from = InitData::validate($raw, (string)$cfg->get('BOT_TOKEN', ''));
+            if ($raw !== '') {
+                $from = InitData::validate($raw, (string)$cfg->get('BOT_TOKEN', ''));
+            } else {
+                preg_match('/(?:^|;\s*)tgledger_session=([a-f0-9]{64})(?:;|$)/', (string)($h['cookie'] ?? ''), $cookie);
+                $token = $cookie[1] ?? '';
+                $userId = $token !== '' ? $this->di->get(BrowserSessionRepo::class)->userId($token) : null;
+                if ($userId === null) {
+                    throw new ApiException('برای استفاده وارد حساب تلگرام شو.', 401);
+                }
+                $sessionHash = hash('sha256', $token);
+                $from = $this->di->get(UserRepo::class)->find($userId);
+            }
         }
 
-        $user = $this->di->get(UserRepo::class)->touch($from);
+        $user = $sessionHash !== null ? $from : $this->di->get(UserRepo::class)->touch($from);
         if (!$this->di->get(AccessPolicy::class)->allowsUser($user)) {
             throw new ApiException('دسترسی به این ربات خصوصی است.', 403);
         }
-        return $user;
+        return ['user' => $user, 'session_hash' => $sessionHash];
     }
 }

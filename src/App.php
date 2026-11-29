@@ -13,6 +13,7 @@ use App\Core\ModuleInterface;
 use App\Core\Router;
 use App\Modules\Core\CoreModule;
 use App\Repo\BindingRepo;
+use App\Repo\BrowserSessionRepo;
 use App\Repo\ClaimRepo;
 use App\Repo\ContactRepo;
 use App\Repo\InviteRepo;
@@ -67,6 +68,7 @@ final class App
         $di->set(EventBus::class, fn(Container $d) => new EventBus($d->get(Database::class)));
 
         $di->set(UserRepo::class, fn(Container $d) => new UserRepo($d->get(Database::class)));
+        $di->set(BrowserSessionRepo::class, fn(Container $d) => new BrowserSessionRepo($d->get(Database::class)));
         $di->set(ContactRepo::class, fn(Container $d) => new ContactRepo($d->get(Database::class)));
         $di->set(TransactionRepo::class, fn(Container $d) => new TransactionRepo($d->get(Database::class)));
         $di->set(\App\Repo\SettlementRepo::class, fn(Container $d) => new \App\Repo\SettlementRepo($d->get(Database::class)));

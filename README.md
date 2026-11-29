@@ -72,6 +72,7 @@ tests/                smoke.php و api.php
 - ساخت: `cd miniapp && npm i && npm run build`. خروجی در `public/app/` قرار می‌گیرد و در ریپو commit شده تا روی هاست‌های بدون Node اجرا شود.
 - تنظیمات: `WEBAPP_URL=https://example.com/path/public/app/` (HTTPS اجباری است). دستور `php bin/setwebhook.php` دکمه‌ی منوی ربات را نیز تنظیم می‌کند؛ دکمه‌ی «📱 مینی‌اپ» در منوی خصوصی و دستور `/app` نیز وجود دارد.
 - ورود: Telegram initData امضاشده ارسال می‌شود و سرور آن را با امضا HMAC مبتنی بر توکن ربات اعتبارسنجی می‌کند. نیازی به session یا رمز عبور نیست و هر کاربر فقط دفتر خودش را می‌بیند. از fallback hash آدرس نیز برای محیط‌هایی استفاده می‌شود که دسترسی مستقیم به telegram.org محدود است.
+- ورود از مرورگر: در BotFather دستور `/setdomain` را برای ربات اجرا و دامنه‌ی HTTPS مینی‌اپ را ثبت کنید. صفحه‌ی مینی‌اپ در مرورگر دکمه‌ی رسمی Telegram Login را نشان می‌دهد؛ سرور امضای تلگرام و زمان اعتبار را بررسی و یک کوکی نشست امن و محدود به زمان صادر می‌کند.
 - توسعه‌ی لوکال: `php -S localhost:8080 -t public` و در پوشه‌ی `miniapp/` دستور `npm run dev`. در مرورگرهای خارج تلگرام، متغیرهای `API_DEV_TOKEN` در `.env` و `VITE_DEV_AUTH=<token>:<telegramId>` را تنظیم کنید؛ در production مقدار VITE_DEV_AUTH خالی بماند.
 
 ## تسویه
@@ -201,6 +202,7 @@ Balance convention: `balance > 0` means the other person owes the account owner.
 - Build: `cd miniapp && npm i && npm run build`. Output goes to `public/app/` and is committed so hosts without Node.js can serve it.
 - Configuration: set `WEBAPP_URL=https://your-domain/path/public/app/` (HTTPS is required). `php bin/setwebhook.php` also configures the bot menu. The **📱 Mini-App** button is available in the private-chat menu, along with `/app`.
 - Login: Telegram sends signed initData, and the server validates it with an HMAC signature derived from the bot token. No session or password is needed, and each user sees only their own ledger. Address-hash fallback is supported when direct access to telegram.org is unavailable.
+- Browser login: register the mini-app's HTTPS domain with BotFather using `/setdomain`. When opened in a regular browser, the app displays Telegram's official Login Widget. The server verifies Telegram's signature and timestamp, then issues a short-lived secure session cookie.
 - Local development: run `php -S localhost:8080 -t public`, then `npm run dev` in `miniapp/`. For browsers outside Telegram, configure `API_DEV_TOKEN` in `.env` and `VITE_DEV_AUTH=<token>:<telegramId>`; leave `VITE_DEV_AUTH` empty in production.
 
 ## Settlements

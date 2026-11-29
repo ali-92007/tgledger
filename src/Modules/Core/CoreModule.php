@@ -35,6 +35,7 @@ final class CoreModule implements ModuleInterface, ApiProviderInterface
     public function registerApi(ApiRouter $router, Container $di): void
     {
         (new CoreApi($di))->register($router);
+        (new TelegramAuthApi($di))->register($router);
     }
 
     public function register(Container $di, Router $router): void

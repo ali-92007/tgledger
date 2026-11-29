@@ -175,6 +175,7 @@ final class CoreApi
                 'username' => $c->user['username'],
                 'plan' => $c->user['plan'],
             ],
+            'browser_session' => $c->sessionHash !== null,
             'summary' => ['receivable' => $s['receivable'], 'payable' => $s['payable'], 'net' => $s['net'], 'count' => count($s['people'])],
             'pending' => $this->claimRepo()->pendingCount($c->userId()),
             'shared' => count($this->contacts()->sharedFor($c->userId())),

@@ -31,7 +31,12 @@ async function call(method, path, { body, query } = {}) {
 
   let res
   try {
-    res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
+    res = await fetch(url, {
+      method,
+      headers,
+      credentials: 'same-origin',
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
   } catch {
     throw new ApiError('اتصال به سرور برقرار نشد. اینترنت را بررسی کن.', 0)
   }

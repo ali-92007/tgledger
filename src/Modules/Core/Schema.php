@@ -222,6 +222,24 @@ CREATE TABLE installments (
     CONSTRAINT fk_inst_plan FOREIGN KEY (plan_id) REFERENCES plans(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 SQL],
+            'core_004_browser_sessions' => ['sqlite' => <<<'SQL'
+CREATE TABLE browser_sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+);
+CREATE INDEX ix_browser_sessions_expiry ON browser_sessions(expires_at);
+SQL, 'mysql' => <<<'SQL'
+CREATE TABLE browser_sessions (
+    token_hash CHAR(64) PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    created_at BIGINT NOT NULL,
+    expires_at BIGINT NOT NULL,
+    KEY ix_browser_sessions_expiry (expires_at),
+    CONSTRAINT fk_browser_sessions_user FOREIGN KEY (user_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+SQL],
         ];
     }
 

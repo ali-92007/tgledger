@@ -16,7 +16,8 @@ final class ApiContext
         public readonly array $user,
         public readonly array $params,
         public readonly array $query,
-        public readonly array $body
+        public readonly array $body,
+        public readonly ?string $sessionHash = null
     ) {
     }
 
