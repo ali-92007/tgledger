@@ -1,0 +1,6 @@
+.git
+.gitignore
+.env
+storage/*.sqlite*
+storage/logs/*
+miniapp/node_modules
