@@ -1,82 +1,252 @@
-# TgLedger — ربات حساب‌کتاب شخصی (PHP + SQLite / MariaDB + مینی‌اپ Vue)
+# TgLedger
 
-دفتر بدهی/طلب شخصی با افراد، داخل پیوی یا تاپیک گروه خصوصی خودت. هر کاربر دفتر کاملاً جدا دارد.
+<div dir="rtl" lang="fa">
+
+یک دفتر حساب شخصی برای بدهی‌ها و طلب‌ها با افراد، در چت خصوصی یا تاپیک‌های گروه خصوصی تلگرام. هر حساب‌کاربر کاملاً جدا و مستقل است.
 
 ## نیازمندی‌ها
-PHP ≥ 8.1 با `pdo_sqlite`، `curl`، `mbstring`. برای خروجی `.xlsx` واقعی افزونه‌ی `xlswriter` (اگر نباشد خودکار CSV می‌دهد که اکسل باز می‌کند).
+
+PHP ≥ 8.1 با افزونه‌های `pdo_sqlite`، `curl` و `mbstring`. برای خروجی واقعی `.xlsx` افزونه‌ی `xlswriter` را نصب کنید؛ در نبود آن خروجی CSV تولید می‌شود که Excel آن را باز می‌کند.
 
 ## راه‌اندازی
-```bash
-cp .env.example .env        # BOT_TOKEN و WEBHOOK_SECRET و WEBHOOK_URL را پر کن
-php bin/migrate.php         # (خودکار هم اجرا می‌شود)
-php bin/setwebhook.php      # وبهوک + منوی دستورها
-```
-هاست باید فقط پوشه‌ی `public/` را سرو کند (یا حداقل `.env` و `storage/` از بیرون قابل دانلود نباشند).
-بدون HTTPS/لوکال: `php bin/poll.php`.
 
-نصب xlswriter: `pecl install xlswriter` و `extension=xlswriter` در php.ini.
+```bash
+cp .env.example .env        # BOT_TOKEN، WEBHOOK_SECRET و WEBHOOK_URL را تنظیم کنید
+php bin/migrate.php         # (این دستور به صورت خودکار هم اجرا می‌شود)
+php bin/setwebhook.php      # ثبت وبهوک و منوی دستورها
+```
+
+هاست فقط پوشه‌ی `public/` را سرو کند؛ مطمئن شوید `.env` و `storage/` از طریق وب قابل‌دسترسی نیستند.
+
+برای اجرا بدون HTTPS یا در محیط لوکال:
+
+```bash
+php bin/poll.php
+```
+
+نصب xlswriter:
+
+```bash
+pecl install xlswriter
+```
+
+سپس `extension=xlswriter` را به `php.ini` اضافه کنید.
 
 ## استفاده
-1. `/start` → ربات می‌گوید گروهت را معرفی کن؛ با دکمه به گروه اضافه‌اش کن و داخل تاپیک «مالی» بنویس `/setgroup`.
-   هر عضو گروه که خودش `/setgroup` بزند دفتر جداگانه‌ی خودش را دارد؛ بقیه در آن تاپیک نادیده گرفته می‌شوند.
-2. افراد: `/person add علی` · `/person` · `/person علی` · `/person rename علی | علی رضا` · `/person del علی`
-3. ثبت: `/add علی ۲ میلیون بابت ناهار` (به طلب اضافه) · `/sub علی 500 هزار بابت قبض` (کم می‌شود).
-   فقط `/add` یا `/sub` بزنی با دکمه‌ها ادامه می‌دهد. بعد از هر ثبت جمع نهایی نشان داده می‌شود و دکمه‌ی «لغو» دارد.
-   مبلغ‌ها: `2m` `500k` `۲ میلیون و ۵۰۰ هزار` `2,500,000` `1.5 میلیون`
-4. گزارش: `/statement علی` (با مانده‌ی جاری هر ردیف، تاریخ شمسی) · `/summary` · `/export [نام]` · `/undo`
-5. دوست: در کارت شخص «🔗 لینک دعوت» → دوستت قبول می‌کند → حساب خودش با تو را می‌بیند (فقط همان یک حساب) و با `/paid 1m بابت …` اعلام پرداخت می‌کند.
-   تا تو تایید نکنی چیزی در دفترت ثبت نمی‌شود. او می‌تواند خودش هم دفتر شخصی بسازد.
 
-نکته‌ی گروه: برای ادامه‌ی مرحله‌ها در گروه روی پیام ربات ریپلای کن (با «Privacy mode» روشن هم کار می‌کند). دکمه‌های پنل فقط برای کسی که پنل را باز کرده فعال است.
+1. دستور `/start` را اجرا کنید. ربات راه‌اندازی گروه را توضیح می‌دهد؛ ربات را به گروه اضافه کنید و در تاپیک «مالی» دستور `/setgroup` را اجرا کنید.
+   هر عضوی که `/setgroup` را اجرا کند، دفتر جداگانه‌ی خودش را دارد؛ سایر اعضا در همان تاپیک نادیده گرفته می‌شوند.
+2. مدیریت افراد: `/person add علی` · `/person` · `/person علی` · `/person rename علی | علی رضا` · `/person del علی`
+3. ثبت تراکنش: `/add علی ۲ میلیون بابت ناهار` (افزایش طلب) · `/sub علی 500 هزار بابت قبض` (کاهش طلب).
+   با وارد کردن فقط `/add` یا `/sub` می‌توانید از دکمه‌های تعاملی استفاده کنید. بعد از هر ثبت، مانده‌ی نهایی نمایش داده می‌شود و امکان لغو وجود دارد.
+   قالب‌های مبلغ: `2m` · `500k` · `۲ میلیون و ۵۰۰ هزار` · `2,500,000` · `1.5 میلیون`
+4. گزارش: `/statement علی` (صورت‌حساب با مانده‌ی هر ردیف و تاریخ شمسی) · `/summary` · `/export [نام]` · `/undo`
+5. حساب مشترک با دوست: در کارت شخص روی «🔗 لینک دعوت» بزنید. دوست دعوت را قبول می‌کند؛ او فقط همان حساب را می‌بیند و با `/paid 1m بابت …` پرداخت را اعلام می‌کند.
+   هیچ تراکنشی تا تایید صاحب حساب ثبت نمی‌شود. دوست می‌تواند دفتر شخصی خودش را هم بسازد.
 
-## ساختار (OOP، ماژولار)
-```
-public/index.php      وبهوک ربات      public/api.php   API مینی‌اپ      public/app/   بیلد مینی‌اپ
-bin/                  setwebhook · poll · migrate · remind (کرون یادآوری) · migrate-to-mariadb
-miniapp/              پروژه‌ی Vite + Vue 3 (RTL، تم تلگرام)
-src/App.php           هسته: wiring، مایگریشن، dedupe آپدیت‌ها، گیت گروه
+نکته‌ی گروه: برای ادامه‌ی مراحل تعاملی، روی پیام ربات reply کنید. این روش با روشن بودن «Privacy mode» نیز کار می‌کند. دکمه‌های پنل فقط برای کاربری که پنل را باز کرده فعال هستند.
+
+## ساختار پروژه
+
+معماری OOP و ماژولار:
+
+```text
+public/index.php      وبهوک ربات      public/api.php   API مینی‌اپ      public/app/   خروجی مینی‌اپ
+bin/                  setwebhook · poll · migrate · remind · migrate-to-mariadb
+miniapp/              پروژه‌ی Vite + Vue 3 (RTL و تم تلگرام)
+src/App.php           هسته: wiring، migration، dedupe، گروه و git
 src/Core/             Container · Router · Database(SQLite|MariaDB) · Migrator · EventBus · ModuleInterface
-src/Api/              Kernel · ApiRouter · InitData (اعتبارسنجی HMAC تلگرام) · ApiProviderInterface
-src/Telegram/         Api · Ctx (reply/edit/ask/state) · Kb
-src/Repo/             دسترسی به داده (همه با user_id اسکوپ می‌شوند)
+src/Api/              Kernel · ApiRouter · InitData · ApiProviderInterface
+src/Telegram/         Api · Ctx · Kb
+src/Repo/             Repositoryها؛ تمام دسترسی‌ها با user_id محدود می‌شوند
 src/Service/          Ledger · Claim · Link · Export · Settlement · Plan · Reminder · Notifier · AccessPolicy
-src/Modules/Core/     دفتر: افراد، افزودن/کسر، صورت‌حساب، اکسل، دوست، تسویه + CoreApi + Schema
-src/Modules/Installments/  اقساط (وام/چک/قرض): هندلر ربات + API
-tests/                smoke.php (ربات) · api.php (مینی‌اپ + تسویه + اقساط) — روی SQLite و MariaDB
+src/Modules/Core/     شخص‌ها، ثبت/کسر، صورت‌حساب، خروجی، دوستان و تسویه
+src/Modules/Installments/  اقساط، پردازش ربات و API
+tests/                smoke.php و api.php
 ```
-قرارداد علامت: `balance > 0` یعنی طرف به من بدهکار است. تراکنش‌ها هرگز حذف نمی‌شوند؛ لغو = `voided_at`.
+
+قرارداد مانده: `balance > 0` یعنی طرف مقابل به من بدهکار است. تراکنش‌ها هرگز فیزیکی حذف نمی‌شوند؛ لغو با `voided_at` ثبت می‌شود.
 
 ## مینی‌اپ
-- ساخت: `cd miniapp && npm i && npm run build` (خروجی در `public/app/`، داخل ریپو commit شده تا روی هاست بدون Node هم کار کند).
-- `.env`: `WEBAPP_URL=https://دامنه‌ی-تو/…/public/app/` (HTTPS اجباری است). `php bin/setwebhook.php` دکمه‌ی منوی ربات را هم می‌گذارد؛ دکمه‌ی «📱 مینی‌اپ» در منوی پیوی و `/app` هم هست.
-- ورود: تلگرام داده‌ی امضاشده (initData) می‌فرستد و سرور با HMAC توکن ربات چک می‌کند؛ session/پسورد لازم نیست و هر کاربر فقط دفتر خودش را می‌بیند. اگر `telegram.org` فیلتر باشد هم کار می‌کند (داده از hash آدرس خوانده می‌شود).
-- توسعه‌ی لوکال: `php -S localhost:8080 -t public` و در `miniapp/` دستور `npm run dev`. برای مرورگر بدون تلگرام: `API_DEV_TOKEN` در `.env` و `VITE_DEV_AUTH=<token>:<telegramId>` (روی production خالی بماند).
+
+- ساخت: `cd miniapp && npm i && npm run build`. خروجی در `public/app/` قرار می‌گیرد و در ریپو commit شده تا روی هاست‌های بدون Node اجرا شود.
+- تنظیمات: `WEBAPP_URL=https://example.com/path/public/app/` (HTTPS اجباری است). دستور `php bin/setwebhook.php` دکمه‌ی منوی ربات را نیز تنظیم می‌کند؛ دکمه‌ی «📱 مینی‌اپ» در منوی خصوصی و دستور `/app` نیز وجود دارد.
+- ورود: Telegram initData امضاشده ارسال می‌شود و سرور آن را با امضا HMAC مبتنی بر توکن ربات اعتبارسنجی می‌کند. نیازی به session یا رمز عبور نیست و هر کاربر فقط دفتر خودش را می‌بیند. از fallback hash آدرس نیز برای محیط‌هایی استفاده می‌شود که دسترسی مستقیم به telegram.org محدود است.
+- توسعه‌ی لوکال: `php -S localhost:8080 -t public` و در پوشه‌ی `miniapp/` دستور `npm run dev`. در مرورگرهای خارج تلگرام، متغیرهای `API_DEV_TOKEN` در `.env` و `VITE_DEV_AUTH=<token>:<telegramId>` را تنظیم کنید؛ در production مقدار VITE_DEV_AUTH خالی بماند.
 
 ## تسویه
-وقتی مانده‌ی یک شخص **صفر** است، «✅ تسویه» (در مینی‌اپ، دکمه‌ی کارت شخص، یا `/settle نام`) دوره‌ی جاری را با یک عنوان (مثلاً «تسویه آذر ۱۴۰۵») می‌بندد. ردیف‌ها حذف نمی‌شوند؛ صورت‌حساب و اکسل پیش‌فرض فقط ردیف‌های جدید را نشان می‌دهند. لیست تسویه‌های قبلی با عنوان در مینی‌اپ (نوار دوره‌ها) و ربات («📚 تسویه‌های قبلی») هست و هر دوره یا «همه» جداگانه اکسل می‌شود.
 
-## اقساط (وام / چک / قرض)
-- تعریف در مینی‌اپ (تب «اقساط»): نوع، جهت (طلب من / بدهی من)، شخص (اختیاری)، مبلغ هر قسط یا مبلغ کل، تعداد، اولین سررسید شمسی (هر ماه همان روز، در ماه‌های کوتاه‌تر روز آخر)، چک با شماره و سررسید.
-- هر کاربر می‌تواند وام/چک خودش را بدون هیچ شخصی هم ثبت کند. اگر شخص انتخاب شود، اختیاری در حسابش ثبت می‌شود و با هر قسط مانده به‌روز می‌شود.
-- اگر شخص با لینک دعوت متصل باشد: اقساط را در مینی‌اپ/ربات می‌بیند، یادآوری می‌گیرد و با «✅ پرداخت کردم» اعلام می‌کند؛ بعد از **تایید صاحب حساب** ثبت می‌شود.
-- یادآوری: `bin/remind.php` را در کرون بگذار (`0 * * * * php /مسیر/bin/remind.php`). هر قسط از N روز قبل (انتخابی) تا پرداخت، روزی یک‌بار (حداکثر ۱۰ بار) برای صاحب و طرف متصل پیام با دکمه‌های شیشه‌ای می‌فرستد. ساعت شروع: `REMIND_HOUR` (پیش‌فرض ۹ به وقت تهران).
+وقتی مانده‌ی شخصی صفر باشد، با «✅ تسویه» در مینی‌اپ، کارت شخص یا `/settle نام` می‌توانید دوره‌ی فعلی را با عنوانی مانند «تسویه آذر ۱۴۰۵» ببندید. ردیف‌ها حذف نمی‌شوند؛ صورت‌حساب و خروجی پیش‌فرض فقط ردیف‌های دوره‌ی جدید را نمایش می‌دهند. تسویه‌های قبلی همراه عنوان در مینی‌اپ (نوار دوره‌ها) و ربات («📚 تسویه‌های قبلی») قابل مشاهده و خروجی‌اند.
+
+## اقساط
+
+- اقساط در تب «اقساط» مینی‌اپ تعریف می‌شوند: نوع، جهت، شخص اختیاری، مبلغ هر قسط یا کل مبلغ، تعداد اقساط، اولین سررسید شمسی و اطلاعات چک در صورت نیاز.
+- هر کاربر می‌تواند وام یا چک را بدون شخص ثبت کند. در صورت انتخاب شخص، مبلغ به صورت اختیاری به حساب او اضافه می‌شود و با هر پرداخت مانده به‌روز می‌شود.
+- اگر شخص با لینک دعوت متصل باشد، اقساط را در مینی‌اپ و ربات می‌بیند، یادآوری دریافت می‌کند و با «✅ پرداخت کردم» اعلام پرداخت می‌کند؛ ثبت نهایی نیازمند تایید صاحب حساب است.
+- Cron یادآوری:
+
+  ```bash
+  0 * * * * php /مسیر/به/bin/remind.php
+  ```
+
+  هر قسط از تعداد روزهای انتخابی قبل از سررسید تا زمان پرداخت، حداکثر یک پیام در روز و حداکثر ۱۰ بار برای صاحب حساب و طرف متصل ارسال می‌شود. زمان شروع با `REMIND_HOUR` تنظیم می‌شود (پیش‌فرض: ۹ به وقت تهران).
 
 ## MariaDB
-1. در `.env`: `DB_HOST DB_PORT DB_NAME DB_USER DB_PASS` (دیتابیس باید از قبل ساخته شده باشد، `utf8mb4`).
-2. `php bin/migrate-to-mariadb.php --dry-run` سپس `php bin/migrate-to-mariadb.php` — اسکیما را می‌سازد، همه‌ی داده‌ها را با همان id ها کپی می‌کند و تعداد ردیف‌ها و جمع مبالغ را مقایسه می‌کند (فایل SQLite دست‌نخورده می‌ماند).
-3. `DB_DRIVER=mariadb` را در `.env` بگذار. از این به بعد ربات و مینی‌اپ روی MariaDB کار می‌کنند.
+
+1. در `.env` تنظیمات `DB_HOST`، `DB_PORT`، `DB_NAME`، `DB_USER` و `DB_PASS` را وارد کنید؛ پایگاه‌داده ابتدا ساخته شده و از `utf8mb4` استفاده کند.
+2. مهاجرت را اجرا کنید:
+
+   ```bash
+   php bin/migrate-to-mariadb.php --dry-run
+   php bin/migrate-to-mariadb.php
+   ```
+
+   اسکیما ساخته می‌شود، داده‌ها با همان شناسه‌ها کپی می‌شوند و تعداد ردیف‌ها و مجموع مبالغ مقایسه می‌شوند؛ فایل SQLite دست‌نخورده می‌ماند.
+3. مقدار `DB_DRIVER=mariadb` را در `.env` تنظیم کنید.
 
 ## توسعه
-- **ماژول جدید** (فاکتور، پیش‌فاکتور، پلن فروش…): کلاسی بنویس که `ModuleInterface` را پیاده کند (مایگریشن‌ها + ثبت هندلرها/لیسنرها) و در `App::modules()` اضافه‌اش کن. تراکنش‌ها ستون‌های `ref_type/ref_id` دارند تا فاکتور به دفتر وصل شود؛ پول فقط از `LedgerService::record()` عبور می‌کند.
-- **رویدادها**: `tx.recorded`، `tx.voided`، `claim.*`، `settlement.created`، `plan.created`، `installment.paid/claimed/rejected` (بعد از commit ارسال می‌شوند).
-- **پلن فروش**: ستون‌های `users.plan/plan_expires_at` آماده‌اند؛ شرط دسترسی را در `AccessPolicy` بگذار.
-- **مینی‌اپ**: ماژول‌ها `ApiProviderInterface` را پیاده می‌کنند و روت‌های JSON خودشان را روی `public/api.php` ثبت می‌کنند (نمونه: `CoreApi`، `InstallmentsApi`).
-- **دیتابیس**: SQL به لهجه‌ی SQLite نوشته می‌شود؛ `Database::translate()` موارد اختلاف (`INSERT OR IGNORE`، `ON CONFLICT`) را برای MariaDB تبدیل می‌کند و مایگریشن‌ها می‌توانند `['sqlite'=>…, 'mysql'=>…]` باشند.
-- محدودیت: `ALLOWED_USERS` در `.env` استفاده را به آیدی‌های مشخص محدود می‌کند (دوستِ دعوت‌شده همیشه مجاز است).
+
+- ماژول جدیدی مانند فاکتور یا پلن فروش، کلاس `ModuleInterface` را پیاده کند و migrationها و handler/listenerها را ثبت کند؛ سپس ماژول را به `App::modules()` اضافه کنید.
+- تراکنش‌ها ستون‌های `ref_type/ref_id` دارند تا به فاکتور وصل شوند؛ پول فقط از طریق `LedgerService::record()` عبور کند.
+- رویدادها: `tx.recorded`، `tx.voided`، `claim.*`، `settlement.created`، `plan.created` و `installment.paid/claimed/rejected`.
+- برای محدودیت پلن فروش از ستون‌های `users.plan/plan_expires_at` و شرط دسترسی در `AccessPolicy` استفاده کنید.
+- ماژول‌های مینی‌اپ `ApiProviderInterface` را پیاده می‌کنند و JSON routeهای خود را روی `public/api.php` ثبت می‌کنند.
+- SQL برای SQLite نوشته می‌شود؛ `Database::translate()` اختلاف‌های SQL و مایگریشن‌های MariaDB را مدیریت می‌کند.
+- `ALLOWED_USERS` در `.env` دسترسی را به شناسه‌های مشخص محدود می‌کند؛ دوست دعوت‌شده همیشه مجاز است.
 
 ## تست
+
+```bash
+php tests/smoke.php          # جریان‌های ربات با Telegram جعلی
+php tests/api.php            # API مینی‌اپ، auth، تسویه و اقساط
+TEST_DB=mysql TEST_DB_NAME=tgl_test TEST_DB_USER=tg TEST_DB_PASS=… php tests/api.php
 ```
-php tests/smoke.php          # ربات (جریان‌ها با Telegram جعلی)
-php tests/api.php            # API مینی‌اپ: auth، ایزوله‌بودن، تسویه، اقساط، یادآوری
-TEST_DB=mysql TEST_DB_NAME=tgl_test TEST_DB_USER=tg TEST_DB_PASS=… php tests/api.php   # همان تست‌ها روی MariaDB (همه‌ی جدول‌های آن دیتابیس پاک می‌شود!)
+
+</div>
+
+---
+
+# English
+
+A personal ledger for debts and receivables with other people, in a private chat or private Telegram group topics. Each user's ledger is completely isolated.
+
+## Requirements
+
+- PHP 8.1 or newer
+- PHP extensions: `pdo_sqlite`, `curl`, `mbstring`
+- Optional `xlswriter` extension for native `.xlsx` output; CSV export is used automatically when it is unavailable
+
+## Setup
+
+```bash
+cp .env.example .env        # Configure BOT_TOKEN, WEBHOOK_SECRET, and WEBHOOK_URL
+php bin/migrate.php         # May also run automatically
+php bin/setwebhook.php      # Register the webhook and bot command menu
+```
+
+The host should serve only the `public/` directory, or at minimum must prevent public access to `.env` and `storage/`.
+
+To run without HTTPS or in a local environment:
+
+```bash
+php bin/poll.php
+```
+
+Install xlswriter with:
+
+```bash
+pecl install xlswriter
+```
+
+Then add `extension=xlswriter` to `php.ini`.
+
+## Usage
+
+1. Run `/start`. The bot explains group setup. Add it to a group and run `/setgroup` in the finance topic.
+   Every member who runs `/setgroup` has an independent ledger; other members in that topic are ignored.
+2. Manage people: `/person add Alice` · `/person` · `/person Alice` · `/person rename Alice | Alicia` · `/person del Alice`
+3. Record transactions: `/add Alice 20 USD for lunch` (increase receivable) · `/sub Alice 5 USD for utilities` (decrease receivable).
+   Running `/add` or `/sub` alone opens the interactive buttons. The final balance is shown after every transaction, with an undo button.
+   Supported amounts include `2m`, `500k`, `2,500,000`, and `1.5 million`.
+4. Reports: `/statement Alice` (balance for each row and Persian date) · `/summary` · `/export [name]` · `/undo`
+5. Shared account with a friend: open a person's card and select **🔗 Invite link**. The friend accepts the invitation, sees that one shared account, and reports a payment with `/paid 1m for …`.
+   Nothing is added to the ledger until the account owner approves it. The friend can also maintain a separate personal ledger.
+
+In groups, reply to the bot's message to continue interactive steps. This works with Privacy mode enabled. Panel buttons are active only for the user who opened the panel.
+
+## Project Structure
+
+OOP and modular architecture:
+
+```text
+public/index.php      Bot webhook          public/api.php   Mini-app API
+public/app/           Mini-app build
+bin/                  setwebhook · poll · migrate · remind · migrate-to-mariadb
+miniapp/              Vite + Vue 3 project (RTL and Telegram theme)
+src/App.php           Core: wiring, migrations, update dedupe, and group handling
+src/Core/             Container · Router · Database (SQLite|MariaDB) · Migrator · EventBus
+src/Api/              Kernel · ApiRouter · InitData · ApiProviderInterface
+src/Telegram/         Api · Ctx · Kb
+src/Repo/             Data repositories; all queries are scoped by user_id
+src/Service/          Ledger · Claim · Link · Export · Settlement · Plan · Reminder · Notifier · AccessPolicy
+src/Modules/Core/     People, additions/subtractions, statements, exports, friends, and settlements
+src/Modules/Installments/  Installments bot handlers and API
+tests/                smoke.php (bot) · api.php (mini-app, settlements, and installments)
+```
+
+Balance convention: `balance > 0` means the other person owes the account owner. Transactions are never physically deleted; cancellation sets `voided_at`.
+
+## Mini-App
+
+- Build: `cd miniapp && npm i && npm run build`. Output goes to `public/app/` and is committed so hosts without Node.js can serve it.
+- Configuration: set `WEBAPP_URL=https://your-domain/path/public/app/` (HTTPS is required). `php bin/setwebhook.php` also configures the bot menu. The **📱 Mini-App** button is available in the private-chat menu, along with `/app`.
+- Login: Telegram sends signed initData, and the server validates it with an HMAC signature derived from the bot token. No session or password is needed, and each user sees only their own ledger. Address-hash fallback is supported when direct access to telegram.org is unavailable.
+- Local development: run `php -S localhost:8080 -t public`, then `npm run dev` in `miniapp/`. For browsers outside Telegram, configure `API_DEV_TOKEN` in `.env` and `VITE_DEV_AUTH=<token>:<telegramId>`; leave `VITE_DEV_AUTH` empty in production.
+
+## Settlements
+
+When a person's balance reaches zero, use **✅ Settlement** in the mini-app, in the person's card, or `/settle Name` to close the current period with a title such as “November 2026 Settlement.” Rows are retained. Statements and exports include only rows from the new period by default. Previous settlements remain available by title in the mini-app period bar and through **📚 Previous settlements** in the bot.
+
+## Installments
+
+- Define installment plans in the mini-app's **Installments** tab: type, direction (I am owed / I owe), optional person, amount per installment or total amount, count, and first Persian due date. Check/cheque details can also be recorded.
+- A user can create a loan or check without selecting a person. When a person is selected, the plan is optionally linked to that person's account and each payment updates the balance.
+- When the person is connected through an invitation, they can view the plan in the mini-app or bot, receive reminders, and report payment with **✅ I paid**. The account owner must approve it before the ledger is updated.
+- Reminder cron:
+
+  ```bash
+  0 * * * * php /path/to/bin/remind.php
+  ```
+
+  From the configured number of days before each due date until payment, the bot sends at most one inline-button message per day and at most ten reminders to the owner and linked person. The start hour is controlled by `REMIND_HOUR` (default: 09, Tehran time).
+
+## MariaDB
+
+1. Configure `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, and `DB_PASS` in `.env`. The database must already exist and use `utf8mb4`.
+2. Run the migration:
+
+   ```bash
+   php bin/migrate-to-mariadb.php --dry-run
+   php bin/migrate-to-mariadb.php
+   ```
+
+   The schema is created, data is copied with the original IDs, and row counts and totals are compared. The SQLite file remains unchanged.
+3. Set `DB_DRIVER=mariadb` in `.env`.
+
+## Development
+
+- A new module (invoice, sales plan, and so on) should implement `ModuleInterface`, register migrations and handlers/listeners, and be added to `App::modules()`.
+- Transactions use `ref_type/ref_id` to link to invoices and other records. Money should pass only through `LedgerService::record()`.
+- Events include `tx.recorded`, `tx.voided`, `claim.*`, `settlement.created`, `plan.created`, and `installment.paid/claimed/rejected`.
+- Sales-plan fields are prepared in `users.plan/plan_expires_at`; access rules belong in `AccessPolicy`.
+- Mini-app modules implement `ApiProviderInterface` and register their JSON routes in `public/api.php`.
+- SQL is written for SQLite; `Database::translate()` converts dialect differences, and migrations can use `['sqlite'=>…, 'mysql'=>…]`.
+- `ALLOWED_USERS` in `.env` restricts access to listed Telegram IDs. An invited friend is always authorized.
+
+## Tests
+
+```bash
+php tests/smoke.php          # Bot flows with a fake Telegram API
+php tests/api.php            # Mini-app auth, isolation, settlements, installments, and reminders
+TEST_DB=mysql TEST_DB_NAME=tgl_test TEST_DB_USER=tg TEST_DB_PASS=… php tests/api.php
 ```
