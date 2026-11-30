@@ -41,6 +41,7 @@ final class CoreApi
         $r->post('/people', [$this, 'createPerson']);
         $r->get('/people/{id}', [$this, 'personDetail']);
         $r->post('/people/{id}/update', [$this, 'updatePerson']);
+        $r->post('/people/{id}/invoices', [$this, 'createOrganizationInvoice']);
         $r->post('/people/{id}/delete', [$this, 'deletePerson']);
         $r->post('/people/{id}/invite', [$this, 'invite']);
         $r->post('/people/{id}/unlink', [$this, 'unlink']);
@@ -95,6 +96,8 @@ final class CoreApi
             'linked_name' => $linkedName,
             'notify' => (bool)$p['notify'],
             'invoice_note' => $type === 'organization' ? (string)($p['invoice_note'] ?? '') : null,
+            'phone' => $type === 'organization' ? (string)($p['phone'] ?? '') : null,
+            'address' => $type === 'organization' ? (string)($p['address'] ?? '') : null,
         ];
     }
 
@@ -198,7 +201,13 @@ final class CoreApi
 
     public function createPerson(ApiContext $c): array
     {
-        $p = $this->contacts()->create($c->userId(), $c->str('name'), $c->str('contact_type', 'person'));
+        $type = $c->str('contact_type', 'person');
+        $phone = $this->bodyText($c, 'phone');
+        $address = $this->bodyText($c, 'address');
+        if ($type !== 'organization' && ($phone !== '' || $address !== '')) {
+            throw new UserError('تلفن و نشانی فقط برای سازمان‌ها قابل ثبت است.');
+        }
+        $p = $this->contacts()->create($c->userId(), $c->str('name'), $type, $phone, $address);
         return ['person' => $this->person($p, 0)];
     }
 
@@ -236,20 +245,59 @@ final class CoreApi
     public function updatePerson(ApiContext $c): array
     {
         $p = $this->ownedPerson($c);
-        if ($c->has('name')) {
-            $this->contacts()->rename($c->userId(), (int)$p['id'], $c->str('name'));
-        }
-        if ($c->has('notify')) {
-            $this->contacts()->setNotify($c->userId(), (int)$p['id'], (bool)($c->body['notify'] ?? false));
-        }
-        if ($c->has('invoice_note')) {
-            if (!is_string($c->body['invoice_note'] ?? null)) {
-                throw new UserError('توضیحات فاکتور باید متن باشد.');
+        $this->di->get(\App\Core\Database::class)->transaction(function () use ($c, $p): void {
+            if ($c->has('name')) {
+                $this->contacts()->rename($c->userId(), (int)$p['id'], $c->str('name'));
             }
-            $this->contacts()->setInvoiceNote($c->userId(), (int)$p['id'], $c->body['invoice_note']);
-        }
+            if ($c->has('notify')) {
+                $this->contacts()->setNotify($c->userId(), (int)$p['id'], (bool)($c->body['notify'] ?? false));
+            }
+            if ($c->has('invoice_note')) {
+                if (!is_string($c->body['invoice_note'] ?? null)) {
+                    throw new UserError('توضیحات فاکتور باید متن باشد.');
+                }
+                $this->contacts()->setInvoiceNote($c->userId(), (int)$p['id'], $c->body['invoice_note']);
+            }
+            if ($c->has('phone') || $c->has('address')) {
+                $phone = $c->has('phone') ? $this->bodyText($c, 'phone') : (string)($p['phone'] ?? '');
+                $address = $c->has('address') ? $this->bodyText($c, 'address') : (string)($p['address'] ?? '');
+                $this->contacts()->setOrganizationDetails($c->userId(), (int)$p['id'], $phone, $address);
+            }
+        });
         $p = $this->ownedPerson($c);
         return ['person' => $this->person($p, $this->ledger()->balance((int)$p['id']))];
+    }
+
+    private function bodyText(ApiContext $c, string $key): string
+    {
+        if (!$c->has($key)) {
+            return '';
+        }
+        if (!is_string($c->body[$key] ?? null)) {
+            throw new UserError('مقدار «' . $key . '» باید متن باشد.');
+        }
+        return $c->body[$key];
+    }
+
+    public function createOrganizationInvoice(ApiContext $c): array
+    {
+        $person = $this->ownedPerson($c);
+        if ($person['contact_type'] !== 'organization') {
+            throw new UserError('صدور فاکتور فقط برای سازمان‌ها ممکن است.');
+        }
+        $items = $c->body['items'] ?? null;
+        if (!is_array($items) || !array_is_list($items)) {
+            throw new UserError('اقلام فاکتور نامعتبر است.');
+        }
+        $note = null;
+        if (array_key_exists('invoice_note', $c->body)) {
+            if (!is_string($c->body['invoice_note'])) {
+                throw new UserError('توضیحات فاکتور باید متن باشد.');
+            }
+            $note = $c->body['invoice_note'];
+        }
+        return $this->di->get(\App\Service\OrganizationInvoiceService::class)
+            ->create($c->userId(), (int)$person['id'], $items, $note);
     }
 
     public function deletePerson(ApiContext $c): array

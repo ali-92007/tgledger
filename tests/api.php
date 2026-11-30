@@ -184,10 +184,17 @@ check(req(A, 'POST', "/claims/{$r['claim_id']}/reject")[0] === 200 && req(A, 'GE
 check(req(B, 'POST', "/shared/{$acc['id']}/leave")[0] === 200 && req(B, 'GET', '/shared')[1]['accounts'] === [], 'friend can leave');
 
 echo "Organizations (multi-member sharing)\n";
-[$s, $r] = req(A, 'POST', '/people', ['name' => 'شرکت تست', 'contact_type' => 'organization']);
+[$s, $r] = req(A, 'POST', '/people', [
+    'name' => 'شرکت تست',
+    'contact_type' => 'organization',
+    'phone' => '۰۲۱۱۲۳۴۵۶',
+    'address' => 'تهران، خیابان نمونه',
+]);
 $org = $r['person'] ?? [];
 $orgId = (int)($org['id'] ?? 0);
-check($s === 200 && $org['contact_type'] === 'organization' && $org['member_count'] === 0, 'create an organization contact');
+check($s === 200 && $org['contact_type'] === 'organization' && $org['member_count'] === 0
+    && $org['phone'] === '۰۲۱۱۲۳۴۵۶' && $org['address'] === 'تهران، خیابان نمونه',
+    'create an organization with contact details');
 preg_match('#start=i_([0-9a-f]{16})$#', req(A, 'POST', "/people/{$orgId}/invite")[1]['url'] ?? '', $orgInvite1);
 check(isset($orgInvite1[1]), 'create a single-use organization invite');
 $app->di->get(\App\Service\LinkService::class)->accept(B, $orgInvite1[1]);
@@ -215,6 +222,49 @@ check(req(A, 'POST', "/people/{$ali}/update", ['invoice_note' => 'فقط برا�
     'personal contacts cannot have an organization invoice note');
 check(req(A, 'POST', "/people/{$orgId}/update", ['invoice_note' => str_repeat('الف', 1001)])[0] === 422,
     'organization default invoice notes have a bounded length');
+[$s, $r] = req(A, 'POST', "/people/{$orgId}/update", ['phone' => '۰۲۱۹۹۹', 'address' => 'نشانی جدید']);
+check($s === 200 && $r['person']['phone'] === '۰۲۱۹۹۹' && $r['person']['address'] === 'نشانی جدید',
+    'organization contact details can be edited');
+check(req(B, 'POST', "/people/{$orgId}/update", ['phone' => 'غیرمجاز'])[0] === 404,
+    'organization members cannot change contact details');
+check(req(A, 'POST', "/people/{$ali}/update", ['phone' => '۰۹۱۲'])[0] === 422,
+    'personal contacts cannot have organization contact details');
+$invoicePdfStart = count($tg->documents);
+[$s, $r] = req(A, 'POST', "/people/{$orgId}/invoices", [
+    'items' => [
+        ['description' => 'طراحی سایت', 'quantity' => 2, 'unit_price' => 5000, 'discount_percent' => 10],
+        ['description' => 'پشتیبانی', 'quantity' => 1, 'unit_price' => 5000, 'discount_percent' => 0],
+    ],
+]);
+$itemInvoiceDocuments = array_slice($tg->documents, $invoicePdfStart);
+$itemInvoiceChats = array_column($itemInvoiceDocuments, 'chat_id');
+sort($itemInvoiceChats);
+$invoiceStored = $app->di->get(\App\Core\Database::class)->one(
+    'SELECT i.invoice_no, i.subtotal, i.discount_total, i.total, i.invoice_note,
+            COUNT(ii.id) AS item_count, SUM(ii.quantity) AS quantity_count
+       FROM organization_invoices i
+       JOIN organization_invoice_items ii ON ii.invoice_id = i.id
+      WHERE i.invoice_no = ? GROUP BY i.id',
+    [$r['invoice_no'] ?? '']
+);
+check($s === 200 && $r['total'] === 14000 && $r['discount_total'] === 1000
+    && str_starts_with($r['invoice_no'] ?? '', 'ORG-INV-')
+    && $r['balance'] === 14000
+    && $invoiceStored !== null && (int)$invoiceStored['item_count'] === 2
+    && (int)$invoiceStored['quantity_count'] === 3 && $invoiceStored['invoice_note'] === "شماره کارت: ۶۰۶۳\nبه نام کاربر",
+    'itemized invoice calculates discount, links items, uses default note, and records one ledger balance');
+check($itemInvoiceChats === [A, B, C]
+    && count(array_filter($itemInvoiceDocuments, fn($document) => $document['pdf'] && !is_file($document['path']))) === 3,
+    'itemized invoice PDF is sent to owner and each active organization member');
+check(req(B, 'POST', "/people/{$orgId}/invoices", [
+    'items' => [['description' => 'غیرمجاز', 'quantity' => 1, 'unit_price' => 1]],
+])[0] === 404, 'organization members cannot issue invoices');
+check(req(A, 'POST', "/people/{$ali}/invoices", [
+    'items' => [['description' => 'نامعتبر', 'quantity' => 1, 'unit_price' => 1]],
+])[0] === 422, 'personal contacts cannot issue organization invoices');
+check(req(A, 'POST', "/people/{$orgId}/invoices", [
+    'items' => [['description' => '', 'quantity' => 1, 'unit_price' => 1]],
+])[0] === 422, 'invalid invoice items are rejected');
 $invoiceNoteEvent = null;
 $app->di->get(\App\Core\EventBus::class)->on('tx.recorded', static function (array $event) use (&$invoiceNoteEvent, $orgId): void {
     if ((int)$event['contact_id'] === $orgId) {
@@ -239,8 +289,8 @@ $orgNotificationChats = array_column(array_map(fn($x) => $x[1], $orgNotification
 $orgDocuments = array_slice($tg->documents, $orgPdfStart);
 $orgDocumentChats = array_column($orgDocuments, 'chat_id');
 sort($orgDocumentChats);
-check(req(B, 'GET', "/shared/{$orgId}")[1]['transactions']['total'] === 1
-    && req(C, 'GET', "/shared/{$orgId}")[1]['transactions']['total'] === 1
+check(req(B, 'GET', "/shared/{$orgId}")[1]['transactions']['total'] === 2
+    && req(C, 'GET', "/shared/{$orgId}")[1]['transactions']['total'] === 2
     && in_array(B, $orgNotificationChats, true) && in_array(C, $orgNotificationChats, true)
     && $orgDocumentChats === [A, B, C]
     && count(array_filter($orgDocuments, fn($document) =>

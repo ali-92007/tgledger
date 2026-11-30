@@ -104,8 +104,10 @@ final class App
         ));
         $di->set(Notifier::class, fn(Container $d) => new Notifier($d->get(Api::class), $d->get(UserRepo::class)));
         $di->set(OrganizationInvoiceService::class, fn(Container $d) => new OrganizationInvoiceService(
+            $d->get(Database::class),
             $d->get(ContactRepo::class),
             $d->get(TransactionRepo::class),
+            $d->get(LedgerService::class),
             $d->get(UserRepo::class),
             $d->get(Notifier::class),
             $cfg->path('storage/invoices'),

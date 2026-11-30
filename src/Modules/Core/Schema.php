@@ -266,6 +266,69 @@ ALTER TABLE contacts ADD COLUMN invoice_note TEXT;
 SQL, 'mysql' => <<<'SQL'
 ALTER TABLE contacts ADD COLUMN invoice_note TEXT NULL;
 SQL],
+            'core_007_organization_invoices' => ['sqlite' => <<<'SQL'
+ALTER TABLE contacts ADD COLUMN phone TEXT;
+ALTER TABLE contacts ADD COLUMN address TEXT;
+CREATE TABLE organization_invoices (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    contact_id INTEGER NOT NULL REFERENCES contacts(id),
+    invoice_no TEXT UNIQUE,
+    tx_id INTEGER UNIQUE REFERENCES transactions(id),
+    subtotal INTEGER NOT NULL,
+    discount_total INTEGER NOT NULL,
+    total INTEGER NOT NULL,
+    invoice_note TEXT,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX ix_org_invoices_contact ON organization_invoices(contact_id, id);
+CREATE TABLE organization_invoice_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    invoice_id INTEGER NOT NULL REFERENCES organization_invoices(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    description TEXT NOT NULL,
+    quantity INTEGER NOT NULL,
+    unit_price INTEGER NOT NULL,
+    discount_percent INTEGER NOT NULL DEFAULT 0,
+    subtotal INTEGER NOT NULL,
+    discount_amount INTEGER NOT NULL,
+    total INTEGER NOT NULL,
+    UNIQUE (invoice_id, position)
+);
+SQL, 'mysql' => <<<'SQL'
+ALTER TABLE contacts ADD COLUMN phone VARCHAR(50) NULL;
+ALTER TABLE contacts ADD COLUMN address TEXT NULL;
+CREATE TABLE organization_invoices (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    contact_id BIGINT NOT NULL,
+    invoice_no VARCHAR(40) NULL UNIQUE,
+    tx_id BIGINT NULL UNIQUE,
+    subtotal BIGINT NOT NULL,
+    discount_total BIGINT NOT NULL,
+    total BIGINT NOT NULL,
+    invoice_note TEXT NULL,
+    created_at BIGINT NOT NULL,
+    KEY ix_org_invoices_contact (contact_id, id),
+    CONSTRAINT fk_org_invoice_user FOREIGN KEY (user_id) REFERENCES users(id),
+    CONSTRAINT fk_org_invoice_contact FOREIGN KEY (contact_id) REFERENCES contacts(id),
+    CONSTRAINT fk_org_invoice_tx FOREIGN KEY (tx_id) REFERENCES transactions(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE organization_invoice_items (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    invoice_id BIGINT NOT NULL,
+    position INT NOT NULL,
+    description TEXT NOT NULL,
+    quantity INT NOT NULL,
+    unit_price BIGINT NOT NULL,
+    discount_percent INT NOT NULL DEFAULT 0,
+    subtotal BIGINT NOT NULL,
+    discount_amount BIGINT NOT NULL,
+    total BIGINT NOT NULL,
+    UNIQUE KEY ux_org_invoice_item_position (invoice_id, position),
+    CONSTRAINT fk_org_invoice_item_invoice FOREIGN KEY (invoice_id) REFERENCES organization_invoices(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+SQL],
         ];
     }
 

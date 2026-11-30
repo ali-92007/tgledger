@@ -74,6 +74,15 @@ final class TransactionRepo
         return $id === null ? null : (int)$id;
     }
 
+    public function latestIdForContact(int $contactId): ?int
+    {
+        $id = $this->db->val(
+            'SELECT id FROM transactions WHERE contact_id = ? ORDER BY id DESC LIMIT 1',
+            [$contactId]
+        );
+        return $id === null ? null : (int)$id;
+    }
+
     public function balance(int $contactId): int
     {
         return (int)$this->db->val(

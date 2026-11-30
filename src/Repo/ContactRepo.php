@@ -18,7 +18,13 @@ final class ContactRepo
     }
 
     /** @return array<string,mixed> */
-    public function create(int $userId, string $name, string $type = 'person'): array
+    public function create(
+        int $userId,
+        string $name,
+        string $type = 'person',
+        string $phone = '',
+        string $address = ''
+    ): array
     {
         if (!in_array($type, ['person', 'organization'], true)) {
             throw new UserError('نوع مخاطب نامعتبر است.');
@@ -30,6 +36,7 @@ final class ContactRepo
         if (mb_strlen($name) > 40) {
             throw new UserError('اسم حداکثر ۴۰ حرف باشد.');
         }
+        [$phone, $address] = $this->organizationDetails($phone, $address);
         $norm = Fa::norm($name);
         if ($this->findByNorm($userId, $norm) !== null) {
             throw new UserError("«{$name}» از قبل وجود دارد.");
@@ -38,8 +45,10 @@ final class ContactRepo
             throw new UserError('به سقف تعداد افراد رسیدی.');
         }
         $id = $this->db->insert(
-            'INSERT INTO contacts (user_id, name, name_norm, contact_type, created_at) VALUES (?, ?, ?, ?, ?)',
-            [$userId, $name, $norm, $type, time()]
+            'INSERT INTO contacts (user_id, name, name_norm, contact_type, phone, address, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [$userId, $name, $norm, $type, $type === 'organization' ? $phone : null,
+                $type === 'organization' ? $address : null, time()]
         );
         return $this->find($userId, $id) ?? throw new \LogicException('contact insert');
     }
@@ -151,6 +160,33 @@ final class ContactRepo
             'UPDATE contacts SET invoice_note = ? WHERE id = ? AND user_id = ? AND contact_type = \'organization\'',
             [$note === '' ? null : $note, $id, $userId]
         );
+    }
+
+    public function setOrganizationDetails(int $userId, int $id, string $phone, string $address): void
+    {
+        $contact = $this->find($userId, $id);
+        if ($contact === null || $contact['contact_type'] !== 'organization') {
+            throw new UserError('اطلاعات تماس فقط برای سازمان‌ها قابل تنظیم است.');
+        }
+        [$phone, $address] = $this->organizationDetails($phone, $address);
+        $this->db->exec(
+            'UPDATE contacts SET phone = ?, address = ? WHERE id = ? AND user_id = ? AND contact_type = \'organization\'',
+            [$phone === '' ? null : $phone, $address === '' ? null : $address, $id, $userId]
+        );
+    }
+
+    /** @return array{string,string} */
+    private function organizationDetails(string $phone, string $address): array
+    {
+        $phone = Text::squash($phone);
+        $address = trim(str_replace(["\r\n", "\r"], "\n", $address));
+        if (mb_strlen($phone) > 50) {
+            throw new UserError('شماره تماس حداکثر ۵۰ نویسه باشد.');
+        }
+        if (mb_strlen($address) > 1000) {
+            throw new UserError('نشانی حداکثر ۱۰۰۰ نویسه باشد.');
+        }
+        return [$phone, $address];
     }
 
     public function link(int $contactId, int $friendId): void

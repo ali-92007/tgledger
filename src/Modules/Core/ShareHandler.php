@@ -327,7 +327,7 @@ final class ShareHandler extends BaseHandler
                 }
             }
         }
-        if ($contact['contact_type'] === 'organization') {
+        if ($contact['contact_type'] === 'organization' && $p['source'] !== 'invoice') {
             $this->di->get(OrganizationInvoiceService::class)->send($p);
         }
     }

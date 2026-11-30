@@ -7,6 +7,7 @@ import Sheet from '../components/Sheet.vue'
 import Ledger from '../components/Ledger.vue'
 import EntrySheet from '../components/EntrySheet.vue'
 import NameSheet from '../components/NameSheet.vue'
+import OrganizationInvoiceSheet from '../components/OrganizationInvoiceSheet.vue'
 import { api } from '../api'
 import { store, refreshAll, toast } from '../store'
 import { fmt, num, tone, ownerWord, ownerSentence, monthYearFa } from '../format'
@@ -22,7 +23,7 @@ const page = ref(1)
 const pages = ref(1)
 const loading = ref(true)
 const error = ref('')
-const sheet = ref(null) // add | sub | rename | more | invite | members | settle
+const sheet = ref(null) // add | sub | rename | more | invite | members | settle | invoice | invoice-note
 const scope = ref('open') // open | all | <settlement id>
 const settle = ref({ ok: false })
 const settlements = ref([])
@@ -115,9 +116,9 @@ async function voidTx(r) {
 
 async function renamed(p) {
   sheet.value = null
-  person.value = { ...person.value, name: p.name }
-  refreshAll()
-  toast('نام تغییر کرد')
+  person.value = { ...person.value, ...p }
+  await refreshAll()
+  toast(person.value.contact_type === 'organization' ? 'اطلاعات سازمان ذخیره شد' : 'نام تغییر کرد')
 }
 
 async function makeInvite() {
@@ -163,7 +164,7 @@ async function toggleNotify() {
 function editInvoiceNote() {
   invoiceNote.value = person.value.invoice_note || ''
   invoiceNoteError.value = ''
-  sheet.value = 'invoice'
+  sheet.value = 'invoice-note'
 }
 
 async function saveInvoiceNote() {
@@ -179,6 +180,12 @@ async function saveInvoiceNote() {
   } finally {
     invoiceNoteBusy.value = false
   }
+}
+
+async function invoiceCreated(result) {
+  sheet.value = null
+  toast(`فاکتور ${result.invoice_no} ثبت شد · ${fmt(result.total)} تومان`)
+  await Promise.all([load(), refreshAll()])
 }
 
 async function exportFile(format = 'excel') {
@@ -224,7 +231,15 @@ async function copyInvite() {
         {{ b === 0 ? 'تسویه' : fmt(b) }}<small v-if="b !== 0">تومان {{ ownerWord(b) }}</small>
       </div>
       <p class="sentence">{{ ownerSentence(person.name, b) }}</p>
+      <p v-if="person.contact_type === 'organization' && (person.phone || person.address)" class="org-details">
+        <span v-if="person.phone">تماس: {{ person.phone }}</span>
+        <span v-if="person.address">{{ person.address }}</span>
+      </p>
     </section>
+
+    <button v-if="person.contact_type === 'organization'" class="btn btn-accent full" style="margin: 8px 18px 0; width: calc(100% - 36px)" @click="sheet = 'invoice'">
+      <Icon name="plus" />صدور فاکتور چندقلمی
+    </button>
 
     <div class="actions">
       <button class="btn btn-accent grow" @click="sheet = 'add'"><Icon name="plus" />افزودن</button>
@@ -262,9 +277,10 @@ async function copyInvite() {
 
   <EntrySheet v-if="sheet === 'add' || sheet === 'sub'" :person="person" :type="sheet" @close="sheet = null" @saved="saved" />
   <NameSheet v-if="sheet === 'rename'" :person="person" @close="sheet = null" @saved="renamed" />
+  <OrganizationInvoiceSheet v-if="sheet === 'invoice'" :person="person" @close="sheet = null" @saved="invoiceCreated" />
 
   <Sheet v-if="sheet === 'more'" :title="person.name" @close="sheet = null">
-    <button class="menu-item" @click="sheet = 'rename'"><Icon name="edit" />تغییر نام</button>
+    <button class="menu-item" @click="sheet = 'rename'"><Icon name="edit" />{{ person.contact_type === 'organization' ? 'اطلاعات سازمان' : 'تغییر نام' }}</button>
     <button v-if="person.contact_type === 'organization' || !person.linked" class="menu-item" @click="makeInvite">
       <Icon name="link" />{{ person.contact_type === 'organization' ? 'دعوت عضو سازمان' : 'لینک دعوت (دوستت حسابش را ببیند)' }}
     </button>
@@ -284,7 +300,7 @@ async function copyInvite() {
     <button class="menu-item danger" @click="remove"><Icon name="trash" />حذف شخص</button>
   </Sheet>
 
-  <Sheet v-if="sheet === 'invoice'" title="توضیحات پیش‌فرض فاکتور" @close="sheet = null">
+  <Sheet v-if="sheet === 'invoice-note'" title="توضیحات پیش‌فرض فاکتور" @close="sheet = null">
     <form @submit.prevent="saveInvoiceNote">
       <p class="muted" style="margin-bottom: 10px">این متن در فاکتورهای سازمان نمایش داده می‌شود، مگر اینکه برای همان تراکنش توضیح جداگانه بنویسی. می‌توانی شماره کارت یا اطلاعات پرداخت را اینجا ذخیره کنی.</p>
       <label class="label" for="org-invoice-note">توضیحات</label>
@@ -333,3 +349,13 @@ async function copyInvite() {
     </div>
   </Sheet>
 </template>
+
+<style scoped>
+.org-details {
+  display: grid;
+  gap: 3px;
+  color: var(--muted);
+  font-size: 13px;
+  white-space: pre-line;
+}
+</style>
