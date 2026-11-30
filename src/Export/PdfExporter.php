@@ -64,35 +64,42 @@ final class PdfExporter implements ExporterInterface
         }
 
         $endBalance = (int)($rows[array_key_last($rows)][6] ?? 0);
-        $title = $this->escape($sheetName);
         $html = '<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><style>
-            body { font-family: vazirmatn; color: #172b4d; font-size: 9pt; }
-            .top { background-color: #17345c; color: #ffffff; padding: 14px 18px; }
-            .title { font-family: btitr; font-size: 17pt; font-weight: bold; }
-            .sub { font-size: 9pt; color: #e2eaf5; }
-            .summary { width: 100%; margin: 14px 0; }
-            .summary td { width: 33.3%; background-color: #f3f6f9; padding: 10px; text-align: center; }
+            body { font-family: vazirmatn; color: #263445; font-size: 9pt; }
+            .top { border-bottom: 4px solid #d88a4e; padding: 8px 0 12px; }
+            .title { font-family: btitr; color: #17345c; font-size: 19pt; }
+            .sub { color: #65758b; font-size: 8pt; margin-top: 3px; }
+            .meta { width: 100%; margin-top: 12px; border-collapse: collapse; }
+            .meta td { width: 50%; padding: 8px 10px; background: #f5f7fa; border: 1px solid #dfe5ec; }
             .label { color: #65758b; font-size: 8pt; }
-            .value { font-size: 11pt; font-weight: bold; }
+            .summary { width: 100%; margin: 12px 0; border-collapse: separate; border-spacing: 5px; }
+            .summary td { width: 33.3%; background: #f5f7fa; border: 1px solid #dfe5ec; padding: 8px; text-align: center; }
+            .value { color: #17345c; font-size: 11pt; font-weight: bold; }
+            .section { font-family: btitr; color: #17345c; font-size: 12pt; margin: 12px 0 6px; }
             table.items { width: 100%; border-collapse: collapse; }
-            .items th { background-color: #eaf0f6; color: #263d5b; font-size: 8pt; padding: 7px 4px; border-bottom: 1px solid #ccd6e2; }
-            .items td { padding: 6px 4px; border-bottom: 1px solid #e6ebf0; font-size: 8pt; }
-            .items .reason { width: 23%; }
-            .voided { color: #8a929d; background-color: #f7f7f7; }
-            .foot { color: #65758b; font-size: 8pt; margin-top: 16px; }
+            .items th { background: #f0f0f0; color: #263d5b; font-size: 8pt; padding: 7px 4px; border: 1px solid #dfdfdf; }
+            .items td { padding: 6px 4px; border: 1px solid #e2e6eb; font-size: 8pt; vertical-align: top; }
+            .items .reason { width: 22%; }
+            .voided { color: #8a929d; background: #f7f7f7; }
+            .foot { color: #65758b; font-size: 8pt; border-top: 1px solid #dfe5ec; padding-top: 7px; margin-top: 12px; }
             </style></head><body>
             <table width="100%" cellpadding="0" cellspacing="0"><tr><td class="top">
-                <div class="title">صورت‌حساب ' . $title . '</div>
-                <div class="sub">' . $this->escape($this->accountName) . ' · دوره: ' . $this->escape($this->period) . '</div>
+                <div class="title">' . $this->escape($sheetName) . '</div>
+                <div class="sub">گزارش دفتر حساب</div>
             </td></tr></table>
-            <table class="summary" cellpadding="0" cellspacing="6"><tr>
+            <table class="meta" cellpadding="0" cellspacing="0"><tr>
+                <td><span class="label">سازمان / حساب</span><br><b>' . $this->escape($this->accountName) . '</b></td>
+                <td><span class="label">دوره گزارش</span><br><b>' . $this->escape($this->period) . '</b></td>
+            </tr></table>
+            <table class="summary" cellpadding="0" cellspacing="0"><tr>
                 <td><div class="label">جمع افزایش</div><div class="value">' . Money::format($increase) . ' تومان</div></td>
                 <td><div class="label">جمع کاهش</div><div class="value">' . Money::format($decrease) . ' تومان</div></td>
                 <td><div class="label">مانده پایان دوره</div><div class="value">' . $this->signedMoney($endBalance) . ' تومان</div></td>
             </tr></table>
+            <div class="section">ریز تراکنش‌ها</div>
             <table class="items" cellpadding="0" cellspacing="0"><thead><tr>' . $headerHtml . '</tr></thead><tbody>'
             . $tableRows . '</tbody></table>
-            <div class="foot">گزارش تولیدشده در ' . $this->escape(Jalali::dateTime(time())) . ' · ' . count($rows) . ' ردیف</div>
+            <div class="foot">تاریخ تهیه: ' . $this->escape(Jalali::dateTime(time())) . ' · تعداد ردیف‌ها: ' . count($rows) . '</div>
             </body></html>';
 
         $options = PdfFonts::options($this->btitrFontPath);

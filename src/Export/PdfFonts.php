@@ -24,6 +24,8 @@ final class PdfFonts
         $fontData['vazirmatn'] = [
             'R' => 'Vazirmatn-Regular.ttf',
             'B' => 'Vazirmatn-Bold.ttf',
+            'useOTL' => 0xFF,
+            'useKashida' => 75,
         ];
 
         if ($btitrPath !== null && $btitrPath !== '') {
@@ -42,6 +44,8 @@ final class PdfFonts
             $fontData['btitr'] = [
                 'R' => 'Vazirmatn-Bold.ttf',
                 'B' => 'Vazirmatn-Bold.ttf',
+                'useOTL' => 0xFF,
+                'useKashida' => 75,
             ];
         }
 
