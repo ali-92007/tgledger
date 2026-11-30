@@ -46,7 +46,11 @@ try {
 
 $tables = array_column($src->all("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"), 'name');
 $skip = ['schema_migrations', 'seen_updates'];   // schema state is rebuilt by the migrator; update ids are only a short-lived dedupe cache
-$order = ['users', 'contacts', 'settlements', 'transactions', 'claims', 'invites', 'bindings', 'plans', 'installments', 'states', 'kv'];
+$order = [
+    'users', 'contacts', 'settlements', 'transactions', 'claims', 'invites', 'bindings',
+    'plans', 'installments', 'organization_members', 'organization_invoices',
+    'organization_invoice_items', 'account_reminders', 'browser_sessions', 'states', 'kv',
+];
 $tables = array_values(array_diff($tables, $skip));
 usort($tables, static function ($a, $b) use ($order) {
     $ia = array_search($a, $order, true);
@@ -82,6 +86,25 @@ if (!$dst->isMysql()) {
     fwrite(STDERR, "Internal error: target is not MariaDB.\n");
     exit(1);
 }
+$copyColumns = [];
+foreach ($tables as $t) {
+    $srcCols = array_column($src->all("PRAGMA table_info(\"{$t}\")"), 'name');
+    $dstCols = array_column($dst->all(
+        'SELECT COLUMN_NAME AS c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND EXTRA NOT LIKE ?',
+        [$t, '%GENERATED%']
+    ), 'c');
+    if ($dstCols === []) {
+        fwrite(STDERR, "Target schema is missing table `{$t}`. Add a MariaDB migration before copying data.\n");
+        exit(1);
+    }
+    $missing = array_values(array_diff($srcCols, $dstCols));
+    if ($missing !== []) {
+        fwrite(STDERR, "Target table `{$t}` is missing source column(s): " . implode(', ', $missing)
+            . ". Update the MariaDB migrations before copying data.\n");
+        exit(1);
+    }
+    $copyColumns[$t] = $srcCols;
+}
 foreach ($tables as $t) {
     if ((int)$dst->val("SELECT COUNT(*) FROM `{$t}`") > 0) {
         fwrite(STDERR, "Target table `{$t}` is not empty. Use --wipe to start from a clean database (it drops ALL tables there).\n");
@@ -93,16 +116,7 @@ $dst->pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
 try {
     echo "\nCopying…\n";
     foreach ($tables as $t) {
-        $srcCols = array_column($src->all("PRAGMA table_info(\"{$t}\")"), 'name');
-        $dstCols = array_column($dst->all(
-            'SELECT COLUMN_NAME AS c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND EXTRA NOT LIKE ?',
-            [$t, '%GENERATED%']
-        ), 'c');
-        $cols = array_values(array_intersect($srcCols, $dstCols));
-        if ($cols === []) {
-            echo "  {$t}: no matching columns, skipped\n";
-            continue;
-        }
+        $cols = $copyColumns[$t];
         $colSql = implode(', ', array_map(static fn($c) => "`{$c}`", $cols));
         $one = '(' . implode(', ', array_fill(0, count($cols), '?')) . ')';
         $pk = in_array('id', $cols, true) ? ' ORDER BY id' : '';
@@ -143,7 +157,20 @@ foreach ($tables as $t) {
         $bad++;
     }
 }
-foreach ([['transactions', 'delta'], ['claims', 'amount'], ['installments', 'amount'], ['plans', 'total']] as [$t, $col]) {
+foreach ([
+    ['transactions', 'delta'],
+    ['claims', 'amount'],
+    ['installments', 'amount'],
+    ['plans', 'total'],
+    ['organization_invoices', 'subtotal'],
+    ['organization_invoices', 'discount_total'],
+    ['organization_invoices', 'total'],
+    ['organization_invoice_items', 'quantity'],
+    ['organization_invoice_items', 'unit_price'],
+    ['organization_invoice_items', 'subtotal'],
+    ['organization_invoice_items', 'discount_amount'],
+    ['organization_invoice_items', 'total'],
+] as [$t, $col]) {
     if (!in_array($t, $tables, true)) {
         continue;
     }
