@@ -23,6 +23,7 @@ final class StatementHandler extends BaseHandler
 
         $r->callback('s:pick', [$this, 'pickStatement']);
         $r->callback('s', fn(Ctx $c, array $a) => $this->show($c, (int)($a[0] ?? 0), (int)($a[1] ?? 1)));
+        $r->callback('s:pdf', fn(Ctx $c, array $a) => $this->exportPdf($c, (int)($a[0] ?? 0)));
         $r->callback('x:pick', [$this, 'pickExport']);
         $r->callback('x', fn(Ctx $c, array $a) => $this->export($c, (int)($a[0] ?? 0)));
         $r->callback('t:v', fn(Ctx $c, array $a) => $this->void($c, (int)($a[0] ?? 0)));
@@ -80,8 +81,36 @@ final class StatementHandler extends BaseHandler
                 Kb::btn('قدیمی‌تر ▶️', "s:{$contactId}:" . min($res['pages'], $res['page'] + 1)),
             ];
         }
-        $nav[] = [Kb::btn('📤 اکسل', "x:{$contactId}"), $contact ? Kb::btn('👤 کارت شخص', 'p:v:' . $contactId) : Kb::btn('🏠 منو', 'm:home')];
+        $exportButtons = [Kb::btn('📤 اکسل', "x:{$contactId}")];
+        if ($contact !== null && $contact['contact_type'] === 'organization') {
+            $exportButtons[] = Kb::btn('📄 PDF', "s:pdf:{$contactId}");
+        }
+        $exportButtons[] = $contact ? Kb::btn('👤 کارت شخص', 'p:v:' . $contactId) : Kb::btn('🏠 منو', 'm:home');
+        $nav[] = $exportButtons;
         $c->edit($head . $body, Kb::inline($nav));
+    }
+
+    public function exportPdf(Ctx $c, int $contactId): void
+    {
+        $contact = $this->contacts()->find($c->userId, $contactId);
+        if ($contact === null || $contact['contact_type'] !== 'organization') {
+            $c->answer('PDF صورت‌حساب فقط برای سازمان‌ها در دسترس است.', true);
+            return;
+        }
+        $c->answer('در حال ساخت PDF…');
+        try {
+            $file = $this->exports()->ledger($c->userId, $contactId, null, 'pdf');
+        } catch (UserError $e) {
+            $c->reply('⚠️ ' . Text::e($e->getMessage()));
+            return;
+        }
+        try {
+            $c->sendDocument($file['path'], $file['filename'], '📄 PDF صورت‌حساب · ' . Fa::digits((string)$file['rows']) . ' تراکنش');
+        } finally {
+            if (is_file($file['path']) && !@unlink($file['path'])) {
+                Logger::error('could not delete export ' . $file['path']);
+            }
+        }
     }
 
     // ---- undo --------------------------------------------------------------------------------

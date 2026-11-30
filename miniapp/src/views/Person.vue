@@ -31,6 +31,9 @@ const settleBusy = ref(false)
 const settleError = ref('')
 const inviteUrl = ref('')
 const members = ref([])
+const invoiceNote = ref('')
+const invoiceNoteBusy = ref(false)
+const invoiceNoteError = ref('')
 
 async function load(p = 1) {
   try {
@@ -157,6 +160,27 @@ async function toggleNotify() {
   sheet.value = null
 }
 
+function editInvoiceNote() {
+  invoiceNote.value = person.value.invoice_note || ''
+  invoiceNoteError.value = ''
+  sheet.value = 'invoice'
+}
+
+async function saveInvoiceNote() {
+  invoiceNoteBusy.value = true
+  invoiceNoteError.value = ''
+  try {
+    const res = await api.post(`/people/${id.value}/update`, { invoice_note: invoiceNote.value })
+    person.value = res.person
+    sheet.value = null
+    toast('توضیحات پیش‌فرض فاکتور ذخیره شد')
+  } catch (e) {
+    invoiceNoteError.value = e.message
+  } finally {
+    invoiceNoteBusy.value = false
+  }
+}
+
 async function exportFile(format = 'excel') {
   sheet.value = null
   try {
@@ -247,6 +271,9 @@ async function copyInvite() {
     <button v-if="person.contact_type === 'organization'" class="menu-item" @click="sheet = 'members'">
       <Icon name="people" />اعضای سازمان ({{ num(person.member_count) }})
     </button>
+    <button v-if="person.contact_type === 'organization'" class="menu-item" @click="editInvoiceNote">
+      <Icon name="edit" />توضیحات پیش‌فرض فاکتور
+    </button>
     <template v-if="person.linked">
       <button class="menu-item" @click="toggleNotify"><Icon name="bell" />اعلان به {{ person.contact_type === 'organization' ? 'اعضا' : 'او' }}: {{ person.notify ? 'روشن' : 'خاموش' }}</button>
       <button v-if="person.contact_type !== 'organization'" class="menu-item" @click="unlink"><Icon name="close" />قطع اتصال</button>
@@ -255,6 +282,16 @@ async function copyInvite() {
     <button v-if="person.contact_type === 'organization'" class="menu-item" @click="exportFile('pdf')"><Icon name="sheet" />PDF «{{ scopeLabel }}» در چت ربات</button>
     <button v-if="settle.ok" class="menu-item" @click="openSettle"><Icon name="check" />تسویه حساب با عنوان</button>
     <button class="menu-item danger" @click="remove"><Icon name="trash" />حذف شخص</button>
+  </Sheet>
+
+  <Sheet v-if="sheet === 'invoice'" title="توضیحات پیش‌فرض فاکتور" @close="sheet = null">
+    <form @submit.prevent="saveInvoiceNote">
+      <p class="muted" style="margin-bottom: 10px">این متن در فاکتورهای سازمان نمایش داده می‌شود، مگر اینکه برای همان تراکنش توضیح جداگانه بنویسی. می‌توانی شماره کارت یا اطلاعات پرداخت را اینجا ذخیره کنی.</p>
+      <label class="label" for="org-invoice-note">توضیحات</label>
+      <textarea id="org-invoice-note" v-model="invoiceNote" class="field" maxlength="1000" rows="5" />
+      <p v-if="invoiceNoteError" class="err" role="alert">{{ invoiceNoteError }}</p>
+      <button class="btn btn-accent full" :disabled="invoiceNoteBusy">{{ invoiceNoteBusy ? 'در حال ذخیره…' : 'ذخیره' }}</button>
+    </form>
   </Sheet>
 
   <Sheet v-if="sheet === 'settle'" title="تسویه حساب" @close="sheet = null">

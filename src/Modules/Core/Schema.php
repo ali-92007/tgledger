@@ -261,6 +261,11 @@ CREATE TABLE organization_members (
     CONSTRAINT fk_org_members_user FOREIGN KEY (user_id) REFERENCES users(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 SQL],
+            'core_006_organization_invoice_notes' => ['sqlite' => <<<'SQL'
+ALTER TABLE contacts ADD COLUMN invoice_note TEXT;
+SQL, 'mysql' => <<<'SQL'
+ALTER TABLE contacts ADD COLUMN invoice_note TEXT NULL;
+SQL],
         ];
     }
 

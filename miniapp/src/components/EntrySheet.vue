@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, nextTick, onMounted } from 'vue'
+import { computed, ref, nextTick, onMounted, watch } from 'vue'
 import Sheet from './Sheet.vue'
 import { api } from '../api'
 import { fmt, parseNumber } from '../format'
@@ -22,6 +22,7 @@ const personId = ref(props.person?.id ?? props.people[0]?.id ?? null)
 const amountText = ref('')
 const unit = ref(1e6)
 const reason = ref('')
+const invoiceNote = ref('')
 const busy = ref(false)
 const error = ref('')
 const amountEl = ref(null)
@@ -43,6 +44,11 @@ const amount = computed(() => {
   const n = parseNumber(amountText.value)
   return Number.isFinite(n) ? Math.round(n * unit.value) : 0
 })
+const selectedPerson = computed(() => props.person || props.people.find((p) => p.id === personId.value) || null)
+const isOrganization = computed(() => props.mode === 'owner' && selectedPerson.value?.contact_type === 'organization')
+watch(personId, () => {
+  invoiceNote.value = ''
+})
 
 const title = computed(() => {
   if (props.mode === 'claim') return 'اعلام پرداخت'
@@ -62,7 +68,12 @@ async function submit() {
   if (amount.value <= 0) return (error.value = 'مبلغ را وارد کن.')
   busy.value = true
   try {
-    const body = { contact_id: personId.value, amount: amount.value, reason: reason.value.trim() }
+    const body = {
+      contact_id: personId.value,
+      amount: amount.value,
+      reason: reason.value.trim(),
+      ...(isOrganization.value ? { invoice_note: invoiceNote.value.trim() } : {}),
+    }
     const res =
       props.mode === 'claim'
         ? await api.post('/claims', body)
@@ -111,6 +122,11 @@ onMounted(() => nextTick(() => amountEl.value?.focus()))
 
       <label class="label" for="why">علت <span class="muted">(اختیاری)</span></label>
       <input id="why" v-model="reason" class="field" maxlength="300" autocomplete="off" placeholder="مثلاً بابت ناهار" />
+
+      <template v-if="isOrganization">
+        <label class="label" for="invoice-note">توضیحات این فاکتور <span class="muted">(اختیاری؛ خالی بماند از پیش‌فرض سازمان استفاده می‌شود)</span></label>
+        <textarea id="invoice-note" v-model="invoiceNote" class="field" maxlength="1000" rows="3" />
+      </template>
 
       <p v-if="error" class="err" role="alert">{{ error }}</p>
       <button class="btn btn-accent full" :disabled="busy">{{ busy ? 'در حال ارسال…' : cta }}</button>

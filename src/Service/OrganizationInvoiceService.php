@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Service;
 
+use App\Export\PdfFonts;
 use App\Repo\ContactRepo;
 use App\Repo\UserRepo;
 use App\Support\Jalali;
@@ -16,7 +17,8 @@ final class OrganizationInvoiceService
         private ContactRepo $contacts,
         private UserRepo $users,
         private Notifier $notifier,
-        private string $dir
+        private string $dir,
+        private ?string $btitrFontPath = null
     ) {
     }
 
@@ -40,7 +42,14 @@ final class OrganizationInvoiceService
         $filename = 'organization-invoice-' . $txId . '.pdf';
         $path = rtrim($this->dir, '/') . '/' . $filename;
         try {
-            $this->render($path, $transaction, (string)$contact['name'], $owner, $memberNames);
+            $this->render(
+                $path,
+                $transaction,
+                (string)$contact['name'],
+                $owner,
+                $memberNames,
+                (string)($contact['invoice_note'] ?? '')
+            );
             $recipients = array_values(array_unique(array_merge(
                 [$ownerId],
                 $this->contacts->shareRecipients((int)$contact['id'])
@@ -58,8 +67,14 @@ final class OrganizationInvoiceService
     }
 
     /** @param array<string,mixed> $transaction @param list<string> $memberNames */
-    private function render(string $path, array $transaction, string $organization, string $owner, array $memberNames): void
-    {
+    private function render(
+        string $path,
+        array $transaction,
+        string $organization,
+        string $owner,
+        array $memberNames,
+        string $defaultInvoiceNote
+    ): void {
         if (!is_dir($this->dir) && !mkdir($this->dir, 0775, true) && !is_dir($this->dir)) {
             throw new \RuntimeException('Could not create organization invoice directory.');
         }
@@ -74,37 +89,47 @@ final class OrganizationInvoiceService
         $delta = $type === 'add' ? (int)$transaction['amount'] : -(int)$transaction['amount'];
         $balanceAfter = (int)$transaction['balance'];
         $balanceBefore = $balanceAfter - $delta;
-        $reason = $transaction['reason'] === null || $transaction['reason'] === ''
-            ? '—'
-            : $this->escape((string)$transaction['reason']);
+        $reason = trim((string)($transaction['reason'] ?? ''));
+        $invoiceNote = trim((string)($transaction['invoice_note'] ?? ''));
+        if ($invoiceNote === '') {
+            $invoiceNote = trim($defaultInvoiceNote);
+        }
         $members = $memberNames === []
             ? 'هنوز عضوی به سازمان دعوت نشده است'
             : implode('، ', array_map($this->escape(...), $memberNames));
         $number = 'ORG-' . str_pad((string)$txId, 8, '0', STR_PAD_LEFT);
-        $date = Jalali::dateTime(time());
+        $date = Jalali::dateTime((int)($transaction['created_at'] ?? time()));
         $balanceBeforeText = $this->balanceText($balanceBefore);
         $balanceAfterText = $this->balanceText($balanceAfter);
 
         $html = '<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><style>
-            body { font-family: dejavusans; color: #172b4d; font-size: 11pt; }
-            .top { background-color: #17345c; color: #ffffff; padding: 18px 22px; }
-            .title { font-size: 20pt; font-weight: bold; }
-            .muted { color: #65758b; font-size: 9pt; }
-            .meta { width: 100%; margin-top: 16px; }
-            .meta td { padding: 8px 10px; }
-            .meta-cell { width: 50%; border-bottom: 1px solid #e6ebf0; }
-            .label { color: #65758b; font-size: 9pt; }
-            .details td { padding: 7px 0; }
-            .details .label { width: 32%; }
-            .amount { background-color: #eef7f5; border-right: 4px solid #16877b; padding: 14px; margin: 18px 0; }
-            .amount-value { color: #126a63; font-size: 19pt; font-weight: bold; }
-            .section { margin-top: 18px; font-size: 12pt; font-weight: bold; }
-            .box { background-color: #f5f7fa; padding: 12px 14px; }
-            .foot { color: #65758b; font-size: 8pt; border-top: 1px solid #dfe5ec; padding-top: 10px; margin-top: 26px; }
+            body { font-family: vazirmatn; color: #263445; font-size: 9pt; }
+            .top { border-bottom: 4px solid #d88a4e; padding: 8px 0 14px; }
+            .title { font-family: btitr; color: #17345c; font-size: 20pt; text-align: center; }
+            .subtitle, .muted { color: #65758b; font-size: 8pt; text-align: center; }
+            .meta { width: 100%; margin-top: 14px; }
+            .meta td { width: 50%; padding: 6px 9px; }
+            .meta-cell { border-bottom: 1px solid #dfe5ec; }
+            .label { color: #65758b; font-size: 8pt; }
+            .party { width: 100%; margin-top: 14px; border-collapse: collapse; }
+            .party td { width: 50%; border: 1px solid #dfe5ec; background: #f5f7fa; padding: 9px 12px; line-height: 1.8; }
+            .section { font-family: btitr; color: #17345c; margin: 16px 0 7px; font-size: 12pt; }
+            .items { width: 100%; border-collapse: collapse; }
+            .items th { background: #f0f0f0; border: 1px solid #dfdfdf; padding: 8px 4px; font-size: 8pt; }
+            .items td { border: 1px solid #dfdfdf; padding: 10px 5px; text-align: center; }
+            .items .description { text-align: right; }
+            .notes { background: #f7f8fa; border-right: 3px solid #d88a4e; padding: 9px 12px; line-height: 1.8; }
+            .totals { width: 48%; margin: 12px 0 0 auto; border-collapse: collapse; }
+            .totals td { border: 1px solid #dfdfdf; padding: 7px; text-align: center; }
+            .grand td { background: #f0f0f0; font-weight: bold; }
+            .balance { margin-top: 12px; background: #eef7f5; border-right: 3px solid #16877b; padding: 9px 12px; }
+            .signatures { width: 100%; margin-top: 24px; text-align: center; }
+            .signatures td { width: 50%; padding: 12px; }
+            .foot { color: #65758b; font-size: 7.5pt; border-top: 1px solid #dfe5ec; padding-top: 8px; margin-top: 14px; text-align: center; }
             </style></head><body>
             <table width="100%" cellpadding="0" cellspacing="0"><tr><td class="top">
                 <div class="title">فاکتور ثبت سازمانی</div>
-                <div>رسید داخلی تراکنش در دفتر حساب</div>
+                <div class="subtitle">رسید داخلی تراکنش در دفتر حساب</div>
             </td></tr></table>
             <table class="meta" width="100%" cellpadding="0" cellspacing="0">
                 <tr>
@@ -113,34 +138,42 @@ final class OrganizationInvoiceService
                 </tr>
                 <tr>
                     <td class="meta-cell"><span class="label">شماره ثبت</span><br><b dir="ltr">#' . $txId . '</b></td>
-                    <td class="meta-cell"><span class="label">سازمان</span><br><b>' . $this->escape($organization) . '</b></td>
+                    <td class="meta-cell"><span class="label">نوع ثبت</span><br><b>' . $action . '</b></td>
                 </tr>
-                <tr><td colspan="2"><span class="label">ثبت‌کننده</span><br><b>' . $this->escape($owner) . '</b></td></tr>
             </table>
-            <div class="amount">
-                <div>' . $action . '</div>
-                <div class="amount-value">' . $amount . ' تومان</div>
-            </div>
-            <div class="section">جزئیات تراکنش</div>
-            <table class="meta details" cellpadding="0" cellspacing="0">
-                <tr><td class="label">نوع ثبت</td><td colspan="3">' . $action . '</td></tr>
-                <tr><td class="label">علت / شرح</td><td colspan="3">' . $reason . '</td></tr>
-                <tr><td class="label">مانده پیش از ثبت</td><td colspan="3">' . $balanceBeforeText . '</td></tr>
-                <tr><td class="label">مانده پس از ثبت</td><td colspan="3"><b>' . $balanceAfterText . '</b></td></tr>
+            <table class="party" cellpadding="0" cellspacing="0"><tr>
+                <td><b>خریدار / حساب</b><br>' . $this->escape($organization) . '<br><span class="label">تعداد اعضا: ' . count($memberNames) . '</span></td>
+                <td><b>ثبت‌کننده</b><br>' . $this->escape($owner) . '<br><span class="label">حساب صادرکننده: ' . $this->escape($owner) . '</span></td>
+            </tr></table>
+            <div class="section">شرح خدمات / تراکنش</div>
+            <table class="items" cellpadding="0" cellspacing="0"><thead><tr>
+                <th style="width:8%">ردیف</th><th>شرح</th><th style="width:10%">تعداد</th>
+                <th style="width:20%">قیمت واحد (تومان)</th><th style="width:20%">جمع کل (تومان)</th>
+            </tr></thead><tbody><tr>
+                <td>۱</td><td class="description"><b>' . $action . '</b>'
+                    . ($reason !== '' ? '<br><span class="muted">' . $this->escapeWithBreaks($reason) . '</span>' : '')
+                    . '</td><td>۱</td><td>' . $amount . '</td><td><b>' . $amount . '</b></td>
+            </tr></tbody></table>
+            <table class="totals" cellpadding="0" cellspacing="0">
+                <tr class="grand"><td>مبلغ ثبت‌شده</td><td>' . $amount . ' تومان</td></tr>
             </table>
+            ' . ($invoiceNote !== ''
+                ? '<div class="section">توضیحات فاکتور</div><div class="notes">' . $this->escapeWithBreaks($invoiceNote) . '</div>'
+                : '') . '
+            <div class="balance"><b>مانده پیش از ثبت:</b> ' . $balanceBeforeText
+                . ' &nbsp;&nbsp; <b>مانده پس از ثبت:</b> ' . $balanceAfterText . '</div>
             <div class="section">اعضای دریافت‌کننده</div>
-            <div class="box">' . $this->escape($owner) . ' · مالک حساب<br>' . $members . '</div>
+            <div class="notes">' . $this->escape($owner) . ' · مالک حساب<br>' . $members . '</div>
+            <table class="signatures"><tr>
+                <td>امضای ثبت‌کننده<br><br>____________________</td>
+                <td>امضای نماینده سازمان<br><br>____________________</td>
+            </tr></table>
             <div class="foot">این فایل رسید داخلی ثبت در دفتر حساب است و جایگزین فاکتور رسمی مالیاتی یا رسید بانکی نیست.</div>
             </body></html>';
 
-        $pdf = new Mpdf([
-            'mode' => 'utf-8',
-            'format' => 'A4',
-            'default_font' => 'dejavusans',
-            'tempDir' => sys_get_temp_dir(),
-            'autoScriptToLang' => true,
-            'autoLangToFont' => true,
-        ]);
+        $options = PdfFonts::options($this->btitrFontPath);
+        $options['format'] = 'A4';
+        $pdf = new Mpdf($options);
         $pdf->SetDirectionality('rtl');
         $pdf->SetTitle('فاکتور ' . $number);
         $pdf->WriteHTML($html);
@@ -161,5 +194,10 @@ final class OrganizationInvoiceService
     private function escape(string $value): string
     {
         return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+
+    private function escapeWithBreaks(string $value): string
+    {
+        return nl2br($this->escape($value), false);
     }
 }

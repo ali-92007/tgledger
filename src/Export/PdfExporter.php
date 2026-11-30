@@ -10,8 +10,11 @@ use Mpdf\Output\Destination;
 
 final class PdfExporter implements ExporterInterface
 {
-    public function __construct(private string $accountName, private string $period)
-    {
+    public function __construct(
+        private string $accountName,
+        private string $period,
+        private ?string $btitrFontPath = null
+    ) {
     }
 
     public function extension(): string
@@ -63,9 +66,9 @@ final class PdfExporter implements ExporterInterface
         $endBalance = (int)($rows[array_key_last($rows)][6] ?? 0);
         $title = $this->escape($sheetName);
         $html = '<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><style>
-            body { font-family: dejavusans; color: #172b4d; font-size: 9pt; }
+            body { font-family: vazirmatn; color: #172b4d; font-size: 9pt; }
             .top { background-color: #17345c; color: #ffffff; padding: 14px 18px; }
-            .title { font-size: 17pt; font-weight: bold; }
+            .title { font-family: btitr; font-size: 17pt; font-weight: bold; }
             .sub { font-size: 9pt; color: #e2eaf5; }
             .summary { width: 100%; margin: 14px 0; }
             .summary td { width: 33.3%; background-color: #f3f6f9; padding: 10px; text-align: center; }
@@ -92,14 +95,9 @@ final class PdfExporter implements ExporterInterface
             <div class="foot">گزارش تولیدشده در ' . $this->escape(Jalali::dateTime(time())) . ' · ' . count($rows) . ' ردیف</div>
             </body></html>';
 
-        $pdf = new Mpdf([
-            'mode' => 'utf-8',
-            'format' => 'A4-L',
-            'default_font' => 'dejavusans',
-            'tempDir' => sys_get_temp_dir(),
-            'autoScriptToLang' => true,
-            'autoLangToFont' => true,
-        ]);
+        $options = PdfFonts::options($this->btitrFontPath);
+        $options['format'] = 'A4-L';
+        $pdf = new Mpdf($options);
         $pdf->SetDirectionality('rtl');
         $pdf->SetTitle('صورت‌حساب ' . $this->accountName . ' - ' . $this->period);
         $pdf->SetFooter('صفحه {PAGENO} از {nbpg}');

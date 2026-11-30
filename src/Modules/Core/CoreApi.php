@@ -94,6 +94,7 @@ final class CoreApi
             'member_count' => $memberCount,
             'linked_name' => $linkedName,
             'notify' => (bool)$p['notify'],
+            'invoice_note' => $type === 'organization' ? (string)($p['invoice_note'] ?? '') : null,
         ];
     }
 
@@ -241,6 +242,12 @@ final class CoreApi
         if ($c->has('notify')) {
             $this->contacts()->setNotify($c->userId(), (int)$p['id'], (bool)($c->body['notify'] ?? false));
         }
+        if ($c->has('invoice_note')) {
+            if (!is_string($c->body['invoice_note'] ?? null)) {
+                throw new UserError('توضیحات فاکتور باید متن باشد.');
+            }
+            $this->contacts()->setInvoiceNote($c->userId(), (int)$p['id'], $c->body['invoice_note']);
+        }
         $p = $this->ownedPerson($c);
         return ['person' => $this->person($p, $this->ledger()->balance((int)$p['id']))];
     }
@@ -288,7 +295,21 @@ final class CoreApi
         if (!in_array($type, ['add', 'sub'], true)) {
             throw new UserError('نوع تراکنش باید add یا sub باشد.');
         }
-        $res = $this->ledger()->record($c->userId(), $c->int('contact_id'), $type, $this->amount($c), $c->str('reason') ?: null);
+        $invoiceNote = null;
+        if (array_key_exists('invoice_note', $c->body)) {
+            if (!is_string($c->body['invoice_note'])) {
+                throw new UserError('توضیحات فاکتور باید متن باشد.');
+            }
+            $invoiceNote = $c->body['invoice_note'];
+        }
+        $res = $this->ledger()->record(
+            $c->userId(),
+            $c->int('contact_id'),
+            $type,
+            $this->amount($c),
+            $c->str('reason') ?: null,
+            invoiceNote: $invoiceNote
+        );
         $row = $this->di->get(TransactionRepo::class)->findOwned($c->userId(), $res['id']);
         return [
             'transaction' => $this->tx($row ?? []),

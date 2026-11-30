@@ -137,6 +137,22 @@ final class ContactRepo
         $this->db->exec('UPDATE contacts SET notify = ? WHERE id = ? AND user_id = ?', [(int)$on, $id, $userId]);
     }
 
+    public function setInvoiceNote(int $userId, int $id, string $note): void
+    {
+        $contact = $this->find($userId, $id);
+        if ($contact === null || $contact['contact_type'] !== 'organization') {
+            throw new UserError('توضیحات فاکتور فقط برای سازمان‌ها قابل تنظیم است.');
+        }
+        $note = trim(str_replace(["\r\n", "\r"], "\n", $note));
+        if (mb_strlen($note) > 1000) {
+            throw new UserError('توضیحات پیش‌فرض فاکتور حداکثر ۱۰۰۰ نویسه باشد.');
+        }
+        $this->db->exec(
+            'UPDATE contacts SET invoice_note = ? WHERE id = ? AND user_id = ? AND contact_type = \'organization\'',
+            [$note === '' ? null : $note, $id, $userId]
+        );
+    }
+
     public function link(int $contactId, int $friendId): void
     {
         $this->db->exec('UPDATE contacts SET linked_user_id = ? WHERE id = ?', [$friendId, $contactId]);

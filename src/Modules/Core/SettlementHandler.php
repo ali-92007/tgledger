@@ -31,6 +31,8 @@ final class SettlementHandler extends BaseHandler
         $r->callback('z:v', fn(Ctx $c, array $a) => $this->view($c, (int)($a[0] ?? 0), (int)($a[1] ?? 1)));
         $r->callback('z:x', fn(Ctx $c, array $a) => $this->export($c, (int)($a[0] ?? 0), null));
         $r->callback('z:xa', fn(Ctx $c, array $a) => $this->export($c, 0, (int)($a[0] ?? 0)));
+        $r->callback('z:pdf', fn(Ctx $c, array $a) => $this->export($c, (int)($a[0] ?? 0), null, 'pdf'));
+        $r->callback('z:pa', fn(Ctx $c, array $a) => $this->export($c, 0, (int)($a[0] ?? 0), 'pdf'));
         $r->state('z_title', [$this, 'onTitle']);
         $r->command(['settle', 'tasvie'], [$this, 'command']);
 
@@ -126,6 +128,9 @@ final class SettlementHandler extends BaseHandler
             $btns[] = [Kb::btn('📦 ' . $s['title'] . ' · ' . Fa::digits((string)$s['tx_count']) . ' ردیف', 'z:v:' . $s['id'] . ':1')];
         }
         $btns[] = [Kb::btn('📤 اکسل همه‌ی دوره‌ها', 'z:xa:' . $id)];
+        if ($p['contact_type'] === 'organization') {
+            $btns[] = [Kb::btn('📄 PDF همه‌ی دوره‌ها', 'z:pa:' . $id)];
+        }
         $btns[] = [Kb::btn('🔙 کارت شخص', 'p:v:' . $id)];
         $c->edit('📚 <b>تسویه‌های ' . Text::e((string)$p['name']) . "</b>\nیکی را انتخاب کن تا گزارشش را ببینی یا اکسلش را بگیری:", Kb::inline($btns));
     }
@@ -150,23 +155,49 @@ final class SettlementHandler extends BaseHandler
                 Kb::btn('قدیمی‌تر ▶️', "z:v:{$sid}:" . min($res['pages'], $res['page'] + 1)),
             ];
         }
-        $nav[] = [Kb::btn('📤 اکسل این دوره', 'z:x:' . $sid), Kb::btn('🔙 تسویه‌ها', 'z:hist:' . $s['contact_id'])];
+        $exportButtons = [Kb::btn('📤 اکسل این دوره', 'z:x:' . $sid)];
+        $contact = $this->contacts()->find($c->userId, (int)$s['contact_id']);
+        if ($contact !== null && $contact['contact_type'] === 'organization') {
+            $exportButtons[] = Kb::btn('📄 PDF این دوره', 'z:pdf:' . $sid);
+        }
+        $exportButtons[] = Kb::btn('🔙 تسویه‌ها', 'z:hist:' . $s['contact_id']);
+        $nav[] = $exportButtons;
         $c->edit($head . $body, Kb::inline($nav));
     }
 
-    private function export(Ctx $c, int $sid, ?int $allFor): void
+    private function export(Ctx $c, int $sid, ?int $allFor, string $format = 'excel'): void
     {
-        $c->answer('در حال ساخت فایل…');
+        try {
+            if ($format === 'pdf') {
+                $contactId = $allFor;
+                if ($contactId === null) {
+                    $settlement = $this->svc()->find($c->userId, $sid);
+                    if ($settlement === null) {
+                        throw new UserError('این تسویه پیدا نشد.');
+                    }
+                    $contactId = (int)$settlement['contact_id'];
+                }
+                $contact = $this->contacts()->find($c->userId, $contactId);
+                if ($contact === null || $contact['contact_type'] !== 'organization') {
+                    throw new UserError('PDF صورت‌حساب فقط برای سازمان‌ها در دسترس است.');
+                }
+            }
+        } catch (UserError $e) {
+            $c->answer('⚠️ ' . $e->getMessage(), true);
+            return;
+        }
+        $c->answer($format === 'pdf' ? 'در حال ساخت PDF…' : 'در حال ساخت فایل…');
         try {
             $file = $allFor !== null
-                ? $this->exports()->ledger($c->userId, $allFor, 'all')
-                : $this->exports()->ledger($c->userId, null, $sid);
+                ? $this->exports()->ledger($c->userId, $allFor, 'all', $format)
+                : $this->exports()->ledger($c->userId, null, $sid, $format);
         } catch (UserError $e) {
             $c->reply('⚠️ ' . Text::e($e->getMessage()));
             return;
         }
         try {
-            $c->sendDocument($file['path'], $file['filename'], '📤 ' . Fa::digits((string)$file['rows']) . ' تراکنش');
+            $label = $format === 'pdf' ? '📄 PDF' : '📤';
+            $c->sendDocument($file['path'], $file['filename'], $label . ' · ' . Fa::digits((string)$file['rows']) . ' تراکنش');
         } finally {
             if (is_file($file['path']) && !@unlink($file['path'])) {
                 Logger::error('could not delete export ' . $file['path']);

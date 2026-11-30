@@ -38,7 +38,8 @@ final class LedgerService
         ?int $claimId = null,
         ?int $createdBy = null,
         ?string $refType = null,
-        ?int $refId = null
+        ?int $refId = null,
+        ?string $invoiceNote = null
     ): array {
         if (!in_array($type, ['add', 'sub'], true)) {
             throw new \InvalidArgumentException('type');
@@ -51,6 +52,18 @@ final class LedgerService
         if ($reason === '') {
             $reason = null;
         }
+        if ($invoiceNote !== null) {
+            if ($contact['contact_type'] !== 'organization') {
+                throw new UserError('توضیحات فاکتور فقط برای سازمان‌ها قابل استفاده است.');
+            }
+            $invoiceNote = trim(str_replace(["\r\n", "\r"], "\n", $invoiceNote));
+            if (mb_strlen($invoiceNote) > 1000) {
+                throw new UserError('توضیحات فاکتور حداکثر ۱۰۰۰ نویسه باشد.');
+            }
+            if ($invoiceNote === '') {
+                $invoiceNote = null;
+            }
+        }
 
         $id = $this->tx->insert([
             'user_id' => $userId, 'contact_id' => $contactId, 'type' => $type,
@@ -61,7 +74,8 @@ final class LedgerService
 
         $this->events->emit('tx.recorded', [
             'tx_id' => $id, 'user_id' => $userId, 'contact_id' => $contactId, 'type' => $type,
-            'amount' => $amount, 'reason' => $reason, 'source' => $source, 'balance' => $balance,
+            'amount' => $amount, 'reason' => $reason, 'source' => $source, 'balance' => $balance, 'created_at' => time(),
+            'invoice_note' => $invoiceNote,
         ]);
         return ['id' => $id, 'contact' => $contact, 'balance' => $balance, 'amount' => $amount, 'type' => $type, 'reason' => $reason];
     }

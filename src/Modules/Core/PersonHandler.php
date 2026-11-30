@@ -149,9 +149,13 @@ final class PersonHandler extends BaseHandler
         if (count($stl->list($c->userId, $id)) > 0) {
             $stlRow[] = Kb::btn('📚 تسویه‌های قبلی', 'z:hist:' . $id);
         }
+        $statementButtons = [Kb::btn('📒 صورت‌حساب', "s:{$id}:1"), Kb::btn('📤 اکسل', "x:{$id}")];
+        if ($p['contact_type'] === 'organization') {
+            $statementButtons[] = Kb::btn('📄 PDF', "s:pdf:{$id}");
+        }
         $c->edit($t, Kb::inline([
             [Kb::btn('➕ افزودن', "e:go:add:{$id}"), Kb::btn('➖ کسر', "e:go:sub:{$id}")],
-            [Kb::btn('📒 صورت‌حساب', "s:{$id}:1"), Kb::btn('📤 اکسل', "x:{$id}")],
+            $statementButtons,
             $stlRow,
             $linkBtn,
             [Kb::btn('✏️ تغییر نام', 'p:ren:' . $id), Kb::btn('🗑 حذف', 'p:del:' . $id)],

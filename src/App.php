@@ -95,10 +95,21 @@ final class App
         $di->set(LinkService::class, fn(Container $d) => new LinkService(
             $d->get(Database::class), $d->get(InviteRepo::class), $d->get(ContactRepo::class), $d->get(UserRepo::class)));
         $di->set(ExportService::class, fn(Container $d) => new ExportService(
-            $d->get(TransactionRepo::class), $d->get(ContactRepo::class), $cfg->path('storage/exports'), $d->get(\App\Repo\SettlementRepo::class)));
+            $d->get(TransactionRepo::class),
+            $d->get(ContactRepo::class),
+            $cfg->path('storage/exports'),
+            $d->get(\App\Repo\SettlementRepo::class),
+            null,
+            self::fontPath($cfg)
+        ));
         $di->set(Notifier::class, fn(Container $d) => new Notifier($d->get(Api::class), $d->get(UserRepo::class)));
         $di->set(OrganizationInvoiceService::class, fn(Container $d) => new OrganizationInvoiceService(
-            $d->get(ContactRepo::class), $d->get(UserRepo::class), $d->get(Notifier::class), $cfg->path('storage/invoices')));
+            $d->get(ContactRepo::class),
+            $d->get(UserRepo::class),
+            $d->get(Notifier::class),
+            $cfg->path('storage/invoices'),
+            self::fontPath($cfg)
+        ));
         $di->set(BotInfo::class, fn(Container $d) => new BotInfo($cfg, $d->get(Database::class), $d->get(Api::class)));
         $di->set(AccessPolicy::class, fn() => new AccessPolicy($cfg));
 
@@ -124,6 +135,12 @@ final class App
             return new Database('', self::mysqlSettings($cfg));
         }
         return new Database($cfg->path((string)$cfg->get('DB_PATH', 'storage/ledger.sqlite')));
+    }
+
+    private static function fontPath(Config $cfg): ?string
+    {
+        $path = trim((string)$cfg->get('BTITR_FONT_PATH', ''));
+        return $path === '' ? null : $cfg->path($path);
     }
 
     /** @return array{host:string,port:int,name:string,user:string,pass:string,socket:?string} */

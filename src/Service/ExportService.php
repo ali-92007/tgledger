@@ -23,7 +23,8 @@ final class ExportService
         private ContactRepo $contacts,
         private string $dir,
         private ?\App\Repo\SettlementRepo $settlements = null,
-        ?ExporterInterface $exporter = null
+        ?ExporterInterface $exporter = null,
+        private ?string $btitrFontPath = null
     ) {
         $this->exporter = $exporter ?? (XlsxExporter::available() ? new XlsxExporter() : new CsvExporter());
     }
@@ -92,7 +93,7 @@ final class ExportService
         $base = 'ledger_' . preg_replace('/[^\p{L}\p{N}_-]+/u', '_', Fa::norm($name . $tag)) . '_' . date('Ymd_His') . '_' . bin2hex(random_bytes(2));
         $period = $periodTitle ?? ($scope === 'all' ? 'همه‌ی دوره‌ها' : 'جاری');
         $exporter = $format === 'pdf'
-            ? new PdfExporter($name, $period)
+            ? new PdfExporter($name, $period, $this->btitrFontPath)
             : $this->exporter;
         $path = $exporter->write($this->dir, $base, $format === 'pdf' ? 'صورت‌حساب' : 'حساب', [
             'ردیف', 'تاریخ', 'شخص', 'نوع', 'مبلغ (تومان)', 'علت', 'مانده شخص (+ طلب / - بدهی)', 'منبع', 'وضعیت', 'دوره',

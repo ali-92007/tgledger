@@ -206,9 +206,34 @@ check(req(C, 'GET', '/shared')[1]['accounts'][0]['name'] === 'شرکت تست', 
 check($s === 200 && $r['person']['member_count'] === 2 && count($r['members']) === 2, 'owner can see organization members');
 check(req(B, 'GET', "/shared/{$orgId}")[0] === 200 && req(C, 'GET', "/shared/{$orgId}")[0] === 200, 'all invited members can read the shared organization account');
 check(req(B, 'GET', "/people/{$orgId}")[0] !== 200, 'organization members cannot access owner-only person routes');
+[$s, $r] = req(A, 'POST', "/people/{$orgId}/update", ['invoice_note' => "شماره کارت: ۶۰۶۳\nبه نام کاربر"]);
+check($s === 200 && $r['person']['invoice_note'] === "شماره کارت: ۶۰۶۳\nبه نام کاربر",
+    'organization owner can save a multiline default invoice note');
+check(req(B, 'POST', "/people/{$orgId}/update", ['invoice_note' => 'دسترسی غیرمجاز'])[0] === 404,
+    'organization members cannot change the default invoice note');
+check(req(A, 'POST', "/people/{$ali}/update", ['invoice_note' => 'فقط برای سازمان'])[0] === 422,
+    'personal contacts cannot have an organization invoice note');
+check(req(A, 'POST', "/people/{$orgId}/update", ['invoice_note' => str_repeat('الف', 1001)])[0] === 422,
+    'organization default invoice notes have a bounded length');
+$invoiceNoteEvent = null;
+$app->di->get(\App\Core\EventBus::class)->on('tx.recorded', static function (array $event) use (&$invoiceNoteEvent, $orgId): void {
+    if ((int)$event['contact_id'] === $orgId) {
+        $invoiceNoteEvent = $event['invoice_note'] ?? null;
+    }
+});
 $orgNotifyStart = count($tg->sent);
 $orgPdfStart = count($tg->documents);
-req(A, 'POST', '/transactions', ['contact_id' => $orgId, 'type' => 'add', 'amount' => 50000, 'reason' => 'ثبت سازمان']);
+req(A, 'POST', '/transactions', [
+    'contact_id' => $orgId,
+    'type' => 'add',
+    'amount' => 50000,
+    'reason' => 'ثبت سازمان',
+    'invoice_note' => 'توضیح اختصاصی این فاکتور',
+]);
+$orgDetail = req(A, 'GET', "/people/{$orgId}")[1]['person'];
+check($invoiceNoteEvent === 'توضیح اختصاصی این فاکتور'
+    && $orgDetail['invoice_note'] === "شماره کارت: ۶۰۶۳\nبه نام کاربر",
+    'a transaction-specific invoice note is kept separate from the organization default');
 $orgNotifications = array_values(array_filter(array_slice($tg->sent, $orgNotifyStart), fn($x) => $x[0] === 'sendMessage'));
 $orgNotificationChats = array_column(array_map(fn($x) => $x[1], $orgNotifications), 'chat_id');
 $orgDocuments = array_slice($tg->documents, $orgPdfStart);
