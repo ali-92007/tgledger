@@ -11,6 +11,7 @@ import { compact, fmt, num, tone, ownerWord, friendTone, friendWord, initial } f
 
 const router = useRouter()
 const q = ref('')
+const balanceSide = ref('receive')
 const sheet = ref(null)
 const error = ref('')
 const loading = ref(true)
@@ -25,6 +26,12 @@ const filteredPeople = computed(() => {
   const query = q.value.trim()
   return query ? people.value.filter((p) => p.name.includes(query)) : people.value
 })
+const priorityBalances = computed(() =>
+  people.value
+    .filter((person) => balanceSide.value === 'receive' ? Number(person.balance) > 0 : Number(person.balance) < 0)
+    .sort((a, b) => Math.abs(Number(b.balance)) - Math.abs(Number(a.balance)))
+    .slice(0, 3),
+)
 const summaries = computed(() => {
   const personal = store.me?.summary || {}
   const installment = {}
@@ -176,6 +183,36 @@ function scrollToPeople() {
       <button class="btn btn-ghost" @click="openPlan"><Icon name="calendar" />ثبت قسط یا وام</button>
       <button class="btn btn-ghost" @click="openEntry"><Icon name="plus" />ثبت تراکنش</button>
     </div>
+
+    <section v-if="people.length" class="home-section">
+      <div class="section-heading">
+        <h2>بیشترین مانده‌ها</h2>
+        <button class="text-link" @click="scrollToPeople">دفتر حساب‌ها</button>
+      </div>
+      <div class="balance-filters" role="group" aria-label="نوع مانده">
+        <button type="button" class="balance-filter receive" :class="{ active: balanceSide === 'receive' }"
+          :aria-pressed="balanceSide === 'receive'" @click="balanceSide = 'receive'">طلب‌های من</button>
+        <button type="button" class="balance-filter pay" :class="{ active: balanceSide === 'pay' }"
+          :aria-pressed="balanceSide === 'pay'" @click="balanceSide = 'pay'">بدهی‌های من</button>
+      </div>
+      <div v-if="priorityBalances.length" class="list">
+        <button v-for="person in priorityBalances" :key="person.id" class="row"
+          @click="router.push(`/people/${person.id}`)">
+          <span class="avatar" :class="tone(person.balance)">{{ initial(person.name) }}</span>
+          <span class="who">
+            <span class="name" style="display: block">{{ person.name }}</span>
+            <span class="sub">{{ person.contact_type === 'organization' ? 'سازمان' : 'شخص' }}</span>
+          </span>
+          <span class="amt">
+            <span class="n" :class="balanceSide === 'receive' ? 't-credit' : 't-debt'">{{ compact(person.balance) }}</span>
+            <span class="w">تومان</span>
+          </span>
+        </button>
+      </div>
+      <p v-else class="balance-empty">
+        {{ balanceSide === 'receive' ? 'حسابی با ماندهٔ طلب وجود ندارد.' : 'حسابی با ماندهٔ بدهی وجود ندارد.' }}
+      </p>
+    </section>
 
     <section v-if="upcomingItems.length" class="home-section">
       <div class="section-heading">
@@ -426,6 +463,36 @@ function scrollToPeople() {
 }
 .home-section .empty {
   margin-top: 0;
+}
+.balance-filters {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 0 18px 8px;
+}
+.balance-filter {
+  min-height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+}
+.balance-filter.active.receive {
+  border-color: var(--credit);
+  background: var(--credit-soft);
+  color: var(--credit);
+}
+.balance-filter.active.pay {
+  border-color: var(--debt);
+  background: var(--debt-soft);
+  color: var(--debt);
+}
+.balance-empty {
+  padding: 10px 18px;
+  color: var(--muted);
+  font-size: 13px;
 }
 @media (min-width: 430px) {
   .overview-grid {
