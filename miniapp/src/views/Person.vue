@@ -35,6 +35,7 @@ const members = ref([])
 const invoiceNote = ref('')
 const invoiceNoteBusy = ref(false)
 const invoiceNoteError = ref('')
+const reminderBusy = ref(false)
 
 async function load(p = 1) {
   try {
@@ -161,6 +162,21 @@ async function toggleNotify() {
   sheet.value = null
 }
 
+async function sendReminder() {
+  if (!(await confirmDialog(`یادآوری دوستانهٔ ماندهٔ ${fmt(b.value)} تومان برای ${person.value.name} ارسال شود؟ حداکثر هر ۲۴ ساعت یک‌بار ممکن است.`))) return
+  reminderBusy.value = true
+  try {
+    const result = await api.post(`/people/${id.value}/remind`)
+    toast(result.sent_count > 0
+      ? `یادآوری برای ${num(result.sent_count)} از ${num(result.recipient_count)} نفر ارسال شد`
+      : 'پیام نرسید؛ شاید اعضا هنوز ربات را شروع نکرده‌اند', result.sent_count > 0 ? '' : 'err')
+  } catch (e) {
+    toast(e.message, 'err')
+  } finally {
+    reminderBusy.value = false
+  }
+}
+
 function editInvoiceNote() {
   invoiceNote.value = person.value.invoice_note || ''
   invoiceNoteError.value = ''
@@ -245,6 +261,9 @@ async function copyInvite() {
       <button class="btn btn-accent grow" @click="sheet = 'add'"><Icon name="plus" />افزودن</button>
       <button class="btn btn-ghost grow" @click="sheet = 'sub'"><Icon name="minus" />کسر</button>
     </div>
+    <button v-if="person.linked && b > 0" class="btn btn-ghost full reminder-button" :disabled="reminderBusy" @click="sendReminder">
+      <Icon name="bell" />{{ reminderBusy ? 'در حال ارسال…' : 'یادآوری دوستانه به طرف حساب' }}
+    </button>
 
     <button v-if="settle.ok && scope === 'open'" class="settle-cta" @click="openSettle">
       <Icon name="check" />
@@ -357,5 +376,9 @@ async function copyInvite() {
   color: var(--muted);
   font-size: 13px;
   white-space: pre-line;
+}
+.reminder-button {
+  width: calc(100% - 36px);
+  margin: 0 18px 8px;
 }
 </style>

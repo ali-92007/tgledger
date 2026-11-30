@@ -158,6 +158,17 @@ echo "Friend link & claims\n";
 preg_match('#start=i_([0-9a-f]{16})$#', $r['url'] ?? '', $m);
 check($s === 200 && !empty($m[1]), 'invite url');
 $app->di->get(\App\Service\LinkService::class)->accept(B, $m[1] ?? '');
+$reminderStart = count($tg->sent);
+[$s, $r] = req(A, 'POST', "/people/{$ali}/remind");
+$reminderMessages = array_slice($tg->sent, $reminderStart);
+check($s === 200 && $r['sent_count'] === 1 && $r['recipient_count'] === 1
+    && count(array_filter($reminderMessages, fn($x) =>
+        $x[0] === 'sendMessage' && ($x[1]['chat_id'] ?? 0) === B
+        && str_contains($x[1]['text'] ?? '', 'یادآوری دوستانه')
+    )) === 1,
+    'owner can send a friendly reminder to a linked contact');
+check(req(A, 'POST', "/people/{$ali}/remind")[0] === 422, 'account reminders are rate-limited to once per 24 hours');
+check(req(B, 'POST', "/people/{$ali}/remind")[0] === 404, 'a shared account member cannot send owner reminders');
 [$s, $r] = req(B, 'GET', '/shared');
 $acc = $r['accounts'][0] ?? [];
 check(count($r['accounts']) === 1 && $acc['balance'] === 2000000 && $acc['owner']['id'] === A, 'friend sees the shared account');

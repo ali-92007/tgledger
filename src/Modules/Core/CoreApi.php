@@ -42,6 +42,7 @@ final class CoreApi
         $r->get('/people/{id}', [$this, 'personDetail']);
         $r->post('/people/{id}/update', [$this, 'updatePerson']);
         $r->post('/people/{id}/invoices', [$this, 'createOrganizationInvoice']);
+        $r->post('/people/{id}/remind', [$this, 'remindPerson']);
         $r->post('/people/{id}/delete', [$this, 'deletePerson']);
         $r->post('/people/{id}/invite', [$this, 'invite']);
         $r->post('/people/{id}/unlink', [$this, 'unlink']);
@@ -298,6 +299,13 @@ final class CoreApi
         }
         return $this->di->get(\App\Service\OrganizationInvoiceService::class)
             ->create($c->userId(), (int)$person['id'], $items, $note);
+    }
+
+    public function remindPerson(ApiContext $c): array
+    {
+        $person = $this->ownedPerson($c);
+        return $this->di->get(\App\Service\AccountReminderService::class)
+            ->send($c->userId(), (int)$person['id']);
     }
 
     public function deletePerson(ApiContext $c): array

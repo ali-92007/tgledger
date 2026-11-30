@@ -32,6 +32,7 @@ final class PersonHandler extends BaseHandler
         $r->callback('p:details', [$this, 'askOrganizationDetails']);
         $r->callback('p:note', [$this, 'askInvoiceNote']);
         $r->callback('p:invoice', [$this, 'askOrganizationInvoice']);
+        $r->callback('p:rem', [$this, 'remind']);
         $r->callback('p:del', [$this, 'confirmDelete']);
         $r->callback('p:delok', [$this, 'delete']);
         $r->callback('p:lnk', [$this, 'invite']);
@@ -135,7 +136,8 @@ final class PersonHandler extends BaseHandler
             return;
         }
         $icon = $p['contact_type'] === 'organization' ? '🏢' : '👤';
-        $t = $icon . ' <b>' . Text::e((string)$p['name']) . "</b>\n" . View::ownerBalance((string)$p['name'], $this->ledger()->balance($id)) . "\n";
+        $balance = $this->ledger()->balance($id);
+        $t = $icon . ' <b>' . Text::e((string)$p['name']) . "</b>\n" . View::ownerBalance((string)$p['name'], $balance) . "\n";
         if ($p['contact_type'] === 'organization') {
             $members = $this->contacts()->membersForOwner($c->userId, $id);
             $t .= "\n🏢 سازمان · " . \App\Support\Fa::digits((string)count($members)) . " عضو — اعلان: " . ($p['notify'] ? 'روشن 🔔' : 'خاموش 🔕') . "\n";
@@ -178,6 +180,9 @@ final class PersonHandler extends BaseHandler
             $statementButtons,
             $stlRow,
             $linkBtn,
+            ...($balance > 0 && $this->contacts()->memberCount($id) > 0
+                ? [[Kb::btn('🔔 یادآوری دوستانه', 'p:rem:' . $id)]]
+                : []),
             [Kb::btn($p['contact_type'] === 'organization' ? '✏️ اطلاعات سازمان' : '✏️ تغییر نام', ($p['contact_type'] === 'organization' ? 'p:details:' : 'p:ren:') . $id), Kb::btn('🗑 حذف', 'p:del:' . $id)],
             [Kb::btn('🔙 افراد', 'p:list:0'), Kb::btn('🏠 منو', 'm:home')],
         ]));
@@ -294,9 +299,28 @@ final class PersonHandler extends BaseHandler
             $c->answer('سازمان پیدا نشد', true);
             return;
         }
+
         $c->answer();
         $c->setState('p_invoice_note', ['id' => $id]);
         $c->ask("📝 توضیحات مخصوص این فاکتور را بنویس؛ برای استفاده از توضیحات پیش‌فرض سازمان <code>-</code> بفرست:");
+    }
+
+    public function remind(Ctx $c, array $a): void
+    {
+        try {
+            $result = $this->di->get(\App\Service\AccountReminderService::class)
+                ->send($c->userId, (int)($a[0] ?? 0));
+        } catch (UserError $e) {
+            $c->answer($e->getMessage(), true);
+            return;
+        }
+        $c->answer(
+            $result['sent_count'] > 0
+                ? 'یادآوری برای ' . Fa::digits((string)$result['sent_count']) . ' نفر ارسال شد.'
+                : 'پیام به اعضا نرسید؛ ممکن است هنوز ربات را شروع نکرده باشند.',
+            $result['sent_count'] === 0
+        );
+        $this->card($c, (int)($a[0] ?? 0));
     }
 
     /** @param array<string,mixed> $data */

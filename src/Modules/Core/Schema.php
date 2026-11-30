@@ -329,6 +329,21 @@ CREATE TABLE organization_invoice_items (
     CONSTRAINT fk_org_invoice_item_invoice FOREIGN KEY (invoice_id) REFERENCES organization_invoices(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 SQL],
+            'core_008_account_reminders' => ['sqlite' => <<<'SQL'
+CREATE TABLE account_reminders (
+    contact_id INTEGER PRIMARY KEY REFERENCES contacts(id),
+    sent_by INTEGER NOT NULL REFERENCES users(id),
+    sent_at INTEGER NOT NULL
+);
+SQL, 'mysql' => <<<'SQL'
+CREATE TABLE account_reminders (
+    contact_id BIGINT PRIMARY KEY,
+    sent_by BIGINT NOT NULL,
+    sent_at BIGINT NOT NULL,
+    CONSTRAINT fk_account_reminder_contact FOREIGN KEY (contact_id) REFERENCES contacts(id),
+    CONSTRAINT fk_account_reminder_user FOREIGN KEY (sent_by) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+SQL],
         ];
     }
 

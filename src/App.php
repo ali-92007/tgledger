@@ -21,6 +21,7 @@ use App\Repo\StateRepo;
 use App\Repo\TransactionRepo;
 use App\Repo\UserRepo;
 use App\Service\AccessPolicy;
+use App\Service\AccountReminderService;
 use App\Service\BotInfo;
 use App\Service\ClaimService;
 use App\Service\ExportService;
@@ -103,6 +104,13 @@ final class App
             self::fontPath($cfg)
         ));
         $di->set(Notifier::class, fn(Container $d) => new Notifier($d->get(Api::class), $d->get(UserRepo::class)));
+        $di->set(AccountReminderService::class, fn(Container $d) => new AccountReminderService(
+            $d->get(Database::class),
+            $d->get(ContactRepo::class),
+            $d->get(LedgerService::class),
+            $d->get(UserRepo::class),
+            $d->get(Notifier::class)
+        ));
         $di->set(OrganizationInvoiceService::class, fn(Container $d) => new OrganizationInvoiceService(
             $d->get(Database::class),
             $d->get(ContactRepo::class),
