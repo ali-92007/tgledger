@@ -65,7 +65,7 @@ final class PdfExporter implements ExporterInterface
 
         $endBalance = (int)($rows[array_key_last($rows)][6] ?? 0);
         $html = '<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><style>
-            body { font-family: vazirmatn; color: #263445; font-size: 9pt; }
+            body, td, th, .label, .value { font-family: vazirmatn; color: #263445; font-size: 9pt; }
             .top { border-bottom: 4px solid #d88a4e; padding: 8px 0 12px; }
             .title { font-family: btitr; color: #17345c; font-size: 19pt; }
             .sub { color: #65758b; font-size: 8pt; margin-top: 3px; }
@@ -77,8 +77,8 @@ final class PdfExporter implements ExporterInterface
             .value { color: #17345c; font-size: 11pt; font-weight: bold; }
             .section { font-family: btitr; color: #17345c; font-size: 12pt; margin: 12px 0 6px; }
             table.items { width: 100%; border-collapse: collapse; }
-            .items th { background: #f0f0f0; color: #263d5b; font-size: 8pt; padding: 7px 4px; border: 1px solid #dfdfdf; }
-            .items td { padding: 6px 4px; border: 1px solid #e2e6eb; font-size: 8pt; vertical-align: top; }
+            .items th { font-family: vazirmatn; background: #f0f0f0; color: #263d5b; font-size: 8pt; padding: 7px 4px; border: 1px solid #dfdfdf; }
+            .items td { font-family: vazirmatn; padding: 6px 4px; border: 1px solid #e2e6eb; font-size: 8pt; vertical-align: top; }
             .items .reason { width: 22%; }
             .voided { color: #8a929d; background: #f7f7f7; }
             .foot { color: #65758b; font-size: 8pt; border-top: 1px solid #dfe5ec; padding-top: 7px; margin-top: 12px; }

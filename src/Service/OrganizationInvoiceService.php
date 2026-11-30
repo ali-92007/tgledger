@@ -5,6 +5,7 @@ namespace App\Service;
 
 use App\Export\PdfFonts;
 use App\Repo\ContactRepo;
+use App\Repo\TransactionRepo;
 use App\Repo\UserRepo;
 use App\Support\Jalali;
 use App\Support\Money;
@@ -15,6 +16,7 @@ final class OrganizationInvoiceService
 {
     public function __construct(
         private ContactRepo $contacts,
+        private TransactionRepo $transactions,
         private UserRepo $users,
         private Notifier $notifier,
         private string $dir,
@@ -39,6 +41,15 @@ final class OrganizationInvoiceService
             $members
         );
         $txId = (int)$transaction['tx_id'];
+        $balanceBefore = (int)$transaction['balance']
+            - ((string)$transaction['type'] === 'add' ? (int)$transaction['amount'] : -(int)$transaction['amount']);
+        $previousInvoiceNumber = null;
+        if ($balanceBefore !== 0) {
+            $previousId = $this->transactions->previousIdForContact((int)$contact['id'], $txId);
+            if ($previousId !== null) {
+                $previousInvoiceNumber = 'ORG-' . str_pad((string)$previousId, 8, '0', STR_PAD_LEFT);
+            }
+        }
         $filename = 'organization-invoice-' . $txId . '.pdf';
         $path = rtrim($this->dir, '/') . '/' . $filename;
         try {
@@ -48,7 +59,8 @@ final class OrganizationInvoiceService
                 (string)$contact['name'],
                 $owner,
                 $memberNames,
-                (string)($contact['invoice_note'] ?? '')
+                (string)($contact['invoice_note'] ?? ''),
+                $previousInvoiceNumber
             );
             $recipients = array_values(array_unique(array_merge(
                 [$ownerId],
@@ -73,7 +85,8 @@ final class OrganizationInvoiceService
         string $organization,
         string $owner,
         array $memberNames,
-        string $defaultInvoiceNote
+        string $defaultInvoiceNote,
+        ?string $previousInvoiceNumber
     ): void {
         if (!is_dir($this->dir) && !mkdir($this->dir, 0775, true) && !is_dir($this->dir)) {
             throw new \RuntimeException('Could not create organization invoice directory.');
@@ -161,6 +174,9 @@ final class OrganizationInvoiceService
                 ? '<div class="section">توضیحات فاکتور</div><div class="notes">' . $this->escapeWithBreaks($invoiceNote) . '</div>'
                 : '') . '
             <div class="balance"><b>مانده پیش از ثبت:</b> ' . $balanceBeforeText
+                . ($previousInvoiceNumber !== null
+                    ? '<br><b>شماره فاکتور قبلی:</b> <span dir="ltr">' . $this->escape($previousInvoiceNumber) . '</span>'
+                    : '')
                 . ' &nbsp;&nbsp; <b>مانده پس از ثبت:</b> ' . $balanceAfterText . '</div>
             <div class="section">اعضای دریافت‌کننده</div>
             <div class="notes">' . $this->escape($owner) . ' · مالک حساب<br>' . $members . '</div>

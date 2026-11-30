@@ -65,6 +65,15 @@ final class TransactionRepo
         );
     }
 
+    public function previousIdForContact(int $contactId, int $beforeId): ?int
+    {
+        $id = $this->db->val(
+            'SELECT id FROM transactions WHERE contact_id = ? AND id < ? ORDER BY id DESC LIMIT 1',
+            [$contactId, $beforeId]
+        );
+        return $id === null ? null : (int)$id;
+    }
+
     public function balance(int $contactId): int
     {
         return (int)$this->db->val(

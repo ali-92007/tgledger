@@ -408,6 +408,14 @@ check($s === 200 && $orgPlanId > 0
     && count(array_filter($memberUpcoming, fn($p) => $p['plan_id'] === $orgPlanId)) === 1,
     'organization members can see shared loan plans and upcoming installments');
 check(req(C, 'GET', "/shared-plans/{$orgPlanId}")[0] === 404, 'removed organization members lose access to shared plans');
+$previousOrgRow = $app->di->get(\App\Repo\TransactionRepo::class)->page(A, $orgId, 1, 0, 'all')[0] ?? null;
+[$s, $r] = req(A, 'POST', '/transactions', [
+    'contact_id' => $orgId, 'type' => 'add', 'amount' => 1000, 'reason' => 'ثبت بعدی سازمان',
+]);
+$previousOrgId = $app->di->get(\App\Repo\TransactionRepo::class)
+    ->previousIdForContact($orgId, (int)($r['transaction']['id'] ?? 0));
+check($s === 200 && $previousOrgRow !== null && $previousOrgId === (int)$previousOrgRow['id'],
+    'new organization invoice can reference the preceding invoice when there is an opening balance');
 
 echo "Export & access policy\n";
 $before = count($tg->sent);
