@@ -2,6 +2,7 @@
 // Small inline icon set (stroke icons, 24px grid) — no icon library dependency.
 defineProps({ name: { type: String, required: true } })
 const paths = {
+  home: 'M3 10.5 12 3l9 7.5M5 9v11h14V9M9 20v-6h6v6',
   back: 'M9 5l7 7-7 7',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
   plus: 'M12 5v14M5 12h14',
