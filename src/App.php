@@ -72,6 +72,7 @@ final class App
         $di->set(UserRepo::class, fn(Container $d) => new UserRepo($d->get(Database::class)));
         $di->set(BrowserSessionRepo::class, fn(Container $d) => new BrowserSessionRepo($d->get(Database::class)));
         $di->set(ContactRepo::class, fn(Container $d) => new ContactRepo($d->get(Database::class)));
+        $di->set(\App\Repo\IssuerProfileRepo::class, fn(Container $d) => new \App\Repo\IssuerProfileRepo($d->get(Database::class)));
         $di->set(TransactionRepo::class, fn(Container $d) => new TransactionRepo($d->get(Database::class)));
         $di->set(\App\Repo\SettlementRepo::class, fn(Container $d) => new \App\Repo\SettlementRepo($d->get(Database::class)));
         $di->set(StateRepo::class, fn(Container $d) => new StateRepo($d->get(Database::class)));
@@ -115,6 +116,7 @@ final class App
             $d->get(Database::class),
             $d->get(ContactRepo::class),
             $d->get(TransactionRepo::class),
+            $d->get(\App\Repo\IssuerProfileRepo::class),
             $d->get(LedgerService::class),
             $d->get(UserRepo::class),
             $d->get(Notifier::class),

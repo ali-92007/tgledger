@@ -247,6 +247,7 @@ async function copyInvite() {
         {{ b === 0 ? 'تسویه' : fmt(b) }}<small v-if="b !== 0">تومان {{ ownerWord(b) }}</small>
       </div>
       <p class="sentence">{{ ownerSentence(person.name, b) }}</p>
+      <img v-if="person.contact_type === 'organization' && person.logo_data" class="org-logo" :src="person.logo_data" :alt="`لوگوی ${person.name}`" />
       <p v-if="person.contact_type === 'organization' && (person.phone || person.address)" class="org-details">
         <span v-if="person.phone">تماس: {{ person.phone }}</span>
         <span v-if="person.address">{{ person.address }}</span>
@@ -370,6 +371,15 @@ async function copyInvite() {
 </template>
 
 <style scoped>
+.org-logo {
+  width: 72px;
+  height: 72px;
+  margin: 12px auto 0;
+  object-fit: contain;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
 .org-details {
   display: grid;
   gap: 3px;

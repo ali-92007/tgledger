@@ -6,7 +6,7 @@ namespace App\Modules\Core;
 /** SQL for the Core module. Add new migrations as new keys; never edit applied ones. */
 final class Schema
 {
-    /** @return array<string,string> */
+    /** @return array<string,array{sqlite:string,mysql:string}> */
     public static function migrations(): array
     {
         return [
@@ -342,6 +342,28 @@ CREATE TABLE account_reminders (
     sent_at BIGINT NOT NULL,
     CONSTRAINT fk_account_reminder_contact FOREIGN KEY (contact_id) REFERENCES contacts(id),
     CONSTRAINT fk_account_reminder_user FOREIGN KEY (sent_by) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+SQL],
+            'core_009_organization_logos_and_issuers' => ['sqlite' => <<<'SQL'
+ALTER TABLE contacts ADD COLUMN logo_data TEXT;
+CREATE TABLE issuer_profiles (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id),
+    company_name TEXT NOT NULL,
+    phone TEXT,
+    address TEXT,
+    logo_data TEXT,
+    updated_at INTEGER NOT NULL
+);
+SQL, 'mysql' => <<<'SQL'
+ALTER TABLE contacts ADD COLUMN logo_data MEDIUMTEXT NULL;
+CREATE TABLE issuer_profiles (
+    user_id BIGINT PRIMARY KEY,
+    company_name VARCHAR(100) NOT NULL,
+    phone VARCHAR(50) NULL,
+    address TEXT NULL,
+    logo_data MEDIUMTEXT NULL,
+    updated_at BIGINT NOT NULL,
+    CONSTRAINT fk_issuer_profile_user FOREIGN KEY (user_id) REFERENCES users(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 SQL],
         ];

@@ -5,6 +5,7 @@ namespace App\Repo;
 
 use App\Core\Database;
 use App\Support\Fa;
+use App\Support\OrganizationLogo;
 use App\Support\Text;
 use App\Support\UserError;
 
@@ -12,6 +13,7 @@ use App\Support\UserError;
 final class ContactRepo
 {
     public const MAX_PER_USER = 500;
+    private const LIGHT_COLUMNS = 'id, user_id, name, name_norm, note, linked_user_id, notify, archived_at, created_at, contact_type, invoice_note, phone, address';
 
     public function __construct(private Database $db)
     {
@@ -23,7 +25,8 @@ final class ContactRepo
         string $name,
         string $type = 'person',
         string $phone = '',
-        string $address = ''
+        string $address = '',
+        string $logoData = ''
     ): array
     {
         if (!in_array($type, ['person', 'organization'], true)) {
@@ -37,6 +40,7 @@ final class ContactRepo
             throw new UserError('اسم حداکثر ۴۰ حرف باشد.');
         }
         [$phone, $address] = $this->organizationDetails($phone, $address);
+        $logoData = OrganizationLogo::normalize($logoData);
         $norm = Fa::norm($name);
         if ($this->findByNorm($userId, $norm) !== null) {
             throw new UserError("«{$name}» از قبل وجود دارد.");
@@ -45,10 +49,10 @@ final class ContactRepo
             throw new UserError('به سقف تعداد افراد رسیدی.');
         }
         $id = $this->db->insert(
-            'INSERT INTO contacts (user_id, name, name_norm, contact_type, phone, address, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?)',
+            'INSERT INTO contacts (user_id, name, name_norm, contact_type, phone, address, logo_data, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
             [$userId, $name, $norm, $type, $type === 'organization' ? $phone : null,
-                $type === 'organization' ? $address : null, time()]
+                $type === 'organization' ? $address : null, $type === 'organization' ? $logoData : null, time()]
         );
         return $this->find($userId, $id) ?? throw new \LogicException('contact insert');
     }
@@ -66,7 +70,7 @@ final class ContactRepo
     public function findByNorm(int $userId, string $norm): ?array
     {
         return $this->db->one(
-            'SELECT * FROM contacts WHERE user_id = ? AND name_norm = ? AND archived_at IS NULL',
+            'SELECT ' . self::LIGHT_COLUMNS . ' FROM contacts WHERE user_id = ? AND name_norm = ? AND archived_at IS NULL',
             [$userId, $norm]
         );
     }
@@ -86,7 +90,7 @@ final class ContactRepo
         }
         $like = '%' . addcslashes($norm, '\\%_') . '%';
         $rows = $this->db->all(
-            "SELECT * FROM contacts WHERE user_id = ? AND archived_at IS NULL AND name_norm LIKE ? ESCAPE '\\' ORDER BY name_norm LIMIT 10",
+            "SELECT " . self::LIGHT_COLUMNS . " FROM contacts WHERE user_id = ? AND archived_at IS NULL AND name_norm LIKE ? ESCAPE '\\' ORDER BY name_norm LIMIT 10",
             [$userId, $like]
         );
         if (count($rows) > 1) {
@@ -102,7 +106,9 @@ final class ContactRepo
     public function listWithBalance(int $userId): array
     {
         return $this->db->all(
-            'SELECT c.*, COALESCE(SUM(t.delta), 0) AS balance, COUNT(t.id) AS tx_count,
+            'SELECT c.id, c.user_id, c.name, c.name_norm, c.note, c.linked_user_id, c.notify,
+                    c.archived_at, c.created_at, c.contact_type, c.invoice_note, c.phone, c.address,
+                    COALESCE(SUM(t.delta), 0) AS balance, COUNT(t.id) AS tx_count,
                     CASE WHEN c.contact_type = \'organization\'
                          THEN (SELECT COUNT(*) FROM organization_members om WHERE om.contact_id = c.id)
                          ELSE (c.linked_user_id IS NOT NULL) END AS member_count
@@ -172,6 +178,18 @@ final class ContactRepo
         $this->db->exec(
             'UPDATE contacts SET phone = ?, address = ? WHERE id = ? AND user_id = ? AND contact_type = \'organization\'',
             [$phone === '' ? null : $phone, $address === '' ? null : $address, $id, $userId]
+        );
+    }
+
+    public function setOrganizationLogo(int $userId, int $id, string $logoData): void
+    {
+        $contact = $this->find($userId, $id);
+        if ($contact === null || $contact['contact_type'] !== 'organization') {
+            throw new UserError('لوگو فقط برای سازمان‌ها قابل تنظیم است.');
+        }
+        $this->db->exec(
+            'UPDATE contacts SET logo_data = ? WHERE id = ? AND user_id = ? AND contact_type = \'organization\'',
+            [OrganizationLogo::normalize($logoData), $id, $userId]
         );
     }
 

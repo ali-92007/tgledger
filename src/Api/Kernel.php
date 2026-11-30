@@ -17,7 +17,7 @@ use App\Support\UserError;
  */
 final class Kernel
 {
-    private const MAX_BODY = 65536;
+    private const MAX_BODY = 768 * 1024;
 
     public function __construct(private Container $di, private ApiRouter $router)
     {

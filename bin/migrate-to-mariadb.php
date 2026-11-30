@@ -47,7 +47,7 @@ try {
 $tables = array_column($src->all("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"), 'name');
 $skip = ['schema_migrations', 'seen_updates'];   // schema state is rebuilt by the migrator; update ids are only a short-lived dedupe cache
 $order = [
-    'users', 'contacts', 'settlements', 'transactions', 'claims', 'invites', 'bindings',
+    'users', 'issuer_profiles', 'contacts', 'settlements', 'transactions', 'claims', 'invites', 'bindings',
     'plans', 'installments', 'organization_members', 'organization_invoices',
     'organization_invoice_items', 'account_reminders', 'browser_sessions', 'states', 'kv',
 ];

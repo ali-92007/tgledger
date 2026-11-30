@@ -9,6 +9,7 @@ use App\Api\ApiRouter;
 use App\Core\Container;
 use App\Repo\ClaimRepo;
 use App\Repo\ContactRepo;
+use App\Repo\IssuerProfileRepo;
 use App\Repo\TransactionRepo;
 use App\Repo\UserRepo;
 use App\Service\BotInfo;
@@ -33,9 +34,38 @@ final class CoreApi
     {
     }
 
+    public function issuerProfile(ApiContext $c): array
+    {
+        return ['profile' => $this->issuerProfiles()->find($c->userId()) ?? [
+            'company_name' => '',
+            'phone' => '',
+            'address' => '',
+            'logo_data' => null,
+        ]];
+    }
+
+    public function saveIssuerProfile(ApiContext $c): array
+    {
+        foreach (['company_name', 'phone', 'address', 'logo_data'] as $field) {
+            if ($c->has($field) && !is_string($c->body[$field] ?? null)) {
+                throw new UserError('مقدار «' . $field . '» باید متن باشد.');
+            }
+        }
+        $profile = $this->issuerProfiles()->save(
+            $c->userId(),
+            $c->str('company_name'),
+            $c->str('phone'),
+            $c->str('address'),
+            $c->has('logo_data') ? $c->str('logo_data') : null
+        );
+        return ['profile' => $profile];
+    }
+
     public function register(ApiRouter $r): void
     {
         $r->get('/me', [$this, 'me']);
+        $r->get('/issuer-profile', [$this, 'issuerProfile']);
+        $r->post('/issuer-profile', [$this, 'saveIssuerProfile']);
 
         $r->get('/people', [$this, 'people']);
         $r->post('/people', [$this, 'createPerson']);
@@ -70,13 +100,14 @@ final class CoreApi
 
     private function users(): UserRepo { return $this->di->get(UserRepo::class); }
     private function contacts(): ContactRepo { return $this->di->get(ContactRepo::class); }
+    private function issuerProfiles(): IssuerProfileRepo { return $this->di->get(IssuerProfileRepo::class); }
     private function ledger(): LedgerService { return $this->di->get(LedgerService::class); }
     private function claimRepo(): ClaimRepo { return $this->di->get(ClaimRepo::class); }
 
     // ---- serializers (the JSON contract the frontend relies on) --------------------------------
 
     /** @param array<string,mixed> $p */
-    private function person(array $p, ?int $balance = null): array
+    private function person(array $p, ?int $balance = null, bool $includeLogo = false): array
     {
         $linkedName = null;
         if (($p['contact_type'] ?? 'person') === 'person' && $p['linked_user_id'] !== null) {
@@ -86,7 +117,7 @@ final class CoreApi
             ? (int)$p['member_count']
             : $this->contacts()->memberCount((int)$p['id']);
         $type = (string)($p['contact_type'] ?? 'person');
-        return [
+        $result = [
             'id' => (int)$p['id'],
             'name' => (string)$p['name'],
             'contact_type' => $type,
@@ -100,6 +131,10 @@ final class CoreApi
             'phone' => $type === 'organization' ? (string)($p['phone'] ?? '') : null,
             'address' => $type === 'organization' ? (string)($p['address'] ?? '') : null,
         ];
+        if ($includeLogo && $type === 'organization') {
+            $result['logo_data'] = $p['logo_data'] ?? null;
+        }
+        return $result;
     }
 
     /** @param array<string,mixed> $t */
@@ -205,10 +240,11 @@ final class CoreApi
         $type = $c->str('contact_type', 'person');
         $phone = $this->bodyText($c, 'phone');
         $address = $this->bodyText($c, 'address');
-        if ($type !== 'organization' && ($phone !== '' || $address !== '')) {
-            throw new UserError('تلفن و نشانی فقط برای سازمان‌ها قابل ثبت است.');
+        $logoData = $this->bodyText($c, 'logo_data');
+        if ($type !== 'organization' && ($phone !== '' || $address !== '' || $logoData !== '')) {
+            throw new UserError('تلفن، نشانی و لوگو فقط برای سازمان‌ها قابل ثبت است.');
         }
-        $p = $this->contacts()->create($c->userId(), $c->str('name'), $type, $phone, $address);
+        $p = $this->contacts()->create($c->userId(), $c->str('name'), $type, $phone, $address, $logoData);
         return ['person' => $this->person($p, 0)];
     }
 
@@ -220,7 +256,7 @@ final class CoreApi
         $page = $this->ledger()->statementPage($c->userId(), (int)$p['id'], $c->int('page', 1, 1), $c->int('per', 20, 1, 50), $scope);
         $svc = $this->di->get(SettlementService::class);
         return [
-            'person' => $this->person($p, $this->ledger()->balance((int)$p['id'])),
+            'person' => $this->person($p, $this->ledger()->balance((int)$p['id']), true),
             'members' => $this->contacts()->membersForOwner($c->userId(), (int)$p['id']),
             'transactions' => $this->txPage($page),
             'scope' => $scope === null ? 'open' : (string)$scope,
@@ -264,9 +300,12 @@ final class CoreApi
                 $address = $c->has('address') ? $this->bodyText($c, 'address') : (string)($p['address'] ?? '');
                 $this->contacts()->setOrganizationDetails($c->userId(), (int)$p['id'], $phone, $address);
             }
+            if ($c->has('logo_data')) {
+                $this->contacts()->setOrganizationLogo($c->userId(), (int)$p['id'], $this->bodyText($c, 'logo_data'));
+            }
         });
         $p = $this->ownedPerson($c);
-        return ['person' => $this->person($p, $this->ledger()->balance((int)$p['id']))];
+        return ['person' => $this->person($p, $this->ledger()->balance((int)$p['id']), true)];
     }
 
     private function bodyText(ApiContext $c, string $key): string

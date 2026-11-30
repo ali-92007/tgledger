@@ -5,6 +5,7 @@ import Icon from '../components/Icon.vue'
 import EntrySheet from '../components/EntrySheet.vue'
 import NameSheet from '../components/NameSheet.vue'
 import PlanSheet from '../components/PlanSheet.vue'
+import IssuerProfileSheet from '../components/IssuerProfileSheet.vue'
 import { api } from '../api'
 import { store, refreshAll, toast } from '../store'
 import { compact, fmt, num, tone, ownerWord, friendTone, friendWord, initial } from '../format'
@@ -13,6 +14,7 @@ const router = useRouter()
 const q = ref('')
 const balanceSide = ref('receive')
 const sheet = ref(null)
+const issuerProfileOpen = ref(false)
 const error = ref('')
 const loading = ref(true)
 const plans = ref(null)
@@ -125,6 +127,11 @@ function openPlan() {
 function scrollToPeople() {
   document.getElementById('home-people')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
+
+function issuerProfileSaved() {
+  issuerProfileOpen.value = false
+  toast('اطلاعات صادرکنندهٔ فاکتور ذخیره شد')
+}
 </script>
 
 <template>
@@ -182,6 +189,7 @@ function scrollToPeople() {
     <div class="home-shortcuts">
       <button class="btn btn-ghost" @click="openPlan"><Icon name="calendar" />ثبت قسط یا وام</button>
       <button class="btn btn-ghost" @click="openEntry"><Icon name="plus" />ثبت تراکنش</button>
+      <button class="btn btn-ghost" @click="issuerProfileOpen = true"><Icon name="people" />مشخصات صادرکنندهٔ فاکتور</button>
     </div>
 
     <section v-if="people.length" class="home-section">
@@ -313,6 +321,7 @@ function scrollToPeople() {
   <EntrySheet v-if="sheet === 'entry'" :people="people" @close="sheet = null" @saved="saved" />
   <NameSheet v-if="sheet === 'person'" @close="sheet = null" @saved="personCreated" />
   <PlanSheet v-if="sheet === 'plan'" :people="people" @close="sheet = null" @saved="planCreated" />
+  <IssuerProfileSheet v-if="issuerProfileOpen" @close="issuerProfileOpen = false" @saved="issuerProfileSaved" />
 </template>
 
 <style scoped>
@@ -363,6 +372,9 @@ function scrollToPeople() {
   min-width: 0;
   padding-inline: 8px;
   font-size: 13px;
+}
+.home-shortcuts .btn:last-child {
+  grid-column: 1 / -1;
 }
 .overview-card {
   display: grid;

@@ -6,6 +6,7 @@ namespace App\Service;
 use App\Core\Database;
 use App\Export\PdfFonts;
 use App\Repo\ContactRepo;
+use App\Repo\IssuerProfileRepo;
 use App\Repo\TransactionRepo;
 use App\Repo\UserRepo;
 use App\Support\Jalali;
@@ -20,6 +21,7 @@ final class OrganizationInvoiceService
         private Database $db,
         private ContactRepo $contacts,
         private TransactionRepo $transactions,
+        private IssuerProfileRepo $issuerProfiles,
         private LedgerService $ledger,
         private UserRepo $users,
         private Notifier $notifier,
@@ -40,6 +42,8 @@ final class OrganizationInvoiceService
         $ownerId = (int)$transaction['user_id'];
         $members = $this->contacts->membersForOwner($ownerId, (int)$contact['id']);
         $owner = UserRepo::displayName($this->users->find($ownerId));
+        $issuerProfile = $this->issuerProfiles->find($ownerId) ?? [];
+        $issuerName = trim((string)($issuerProfile['company_name'] ?? '')) ?: $owner;
         $memberNames = array_map(
             static fn(array $member): string => UserRepo::displayName($member),
             $members
@@ -57,16 +61,18 @@ final class OrganizationInvoiceService
                 $path,
                 $transaction,
                 (string)$contact['name'],
-                $owner,
+                $issuerName,
                 $memberNames,
                 (string)($contact['invoice_note'] ?? ''),
-                $previousInvoiceNumber
+                $previousInvoiceNumber,
+                $contact,
+                $issuerProfile
             );
             $recipients = array_values(array_unique(array_merge(
                 [$ownerId],
                 $this->contacts->shareRecipients((int)$contact['id'])
             )));
-            $caption = 'فاکتور سازمان ' . $this->escape((string)$contact['name'])
+            $caption = 'فاکتور ' . $this->escape($issuerName) . ' برای ' . $this->escape((string)$contact['name'])
                 . ' · شماره ' . str_pad((string)$txId, 8, '0', STR_PAD_LEFT);
             foreach ($recipients as $recipientId) {
                 $this->notifier->sendDocument($recipientId, $path, $filename, $caption);
@@ -250,6 +256,8 @@ final class OrganizationInvoiceService
     ): void {
         $members = $this->contacts->membersForOwner($userId, (int)$contact['id']);
         $owner = UserRepo::displayName($this->users->find($userId));
+        $issuerProfile = $this->issuerProfiles->find($userId) ?? [];
+        $issuerName = trim((string)($issuerProfile['company_name'] ?? '')) ?: $owner;
         $memberNames = array_map(static fn(array $member): string => UserRepo::displayName($member), $members);
         $filename = 'organization-invoice-' . $invoice['invoice_no'] . '.pdf';
         $path = rtrim($this->dir, '/') . '/' . $filename;
@@ -265,8 +273,9 @@ final class OrganizationInvoiceService
                 $invoiceNote,
                 $previousInvoiceNumber,
                 $createdAt,
-                $owner,
-                $memberNames
+                $issuerName,
+                $memberNames,
+                $issuerProfile
             );
             $recipients = array_values(array_unique(array_merge(
                 [$userId],
@@ -277,7 +286,8 @@ final class OrganizationInvoiceService
                     $recipientId,
                     $path,
                     $filename,
-                    'فاکتور سازمان ' . $this->escape((string)$contact['name']) . ' · ' . $invoice['invoice_no']
+                    'فاکتور ' . $this->escape($issuerName) . ' برای ' . $this->escape((string)$contact['name'])
+                    . ' · ' . $invoice['invoice_no']
                 );
             }
         } finally {
@@ -305,7 +315,8 @@ final class OrganizationInvoiceService
         ?string $previousInvoiceNumber,
         int $createdAt,
         string $owner,
-        array $memberNames
+        array $memberNames,
+        array $issuerProfile
     ): void {
         if (!is_dir($this->dir) && !mkdir($this->dir, 0775, true) && !is_dir($this->dir)) {
             throw new \RuntimeException('Could not create organization invoice directory.');
@@ -335,6 +346,8 @@ final class OrganizationInvoiceService
             .subtitle { text-align: center; }
             .meta, .party, .items, .totals { width: 100%; border-collapse: collapse; margin-top: 12px; }
             .meta td, .party td { width: 50%; padding: 8px 10px; border: 1px solid #dfe5ec; background: #f5f7fa; }
+            .party-logo { width: 48px; height: 48px; margin-bottom: 4px; }
+            .party-logo img { width: 48px; height: 48px; }
             .section { font-size: 12pt; margin: 16px 0 7px; }
             .items th { background: #f0f0f0; border: 1px solid #dfdfdf; padding: 8px 4px; font-size: 8pt; }
             .items td { border: 1px solid #dfdfdf; padding: 8px 5px; text-align: center; }
@@ -358,10 +371,8 @@ final class OrganizationInvoiceService
                 <td><span class="label">تاریخ صدور</span><br><b>' . $this->escape(Jalali::dateTime($createdAt)) . '</b></td>
             </tr></table>
             <table class="party"><tr>
-                <td><b>خریدار / سازمان</b><br>' . $this->escape((string)$contact['name'])
-                    . '<br><span class="label">تلفن: ' . $this->escape((string)($contact['phone'] ?? '—')) . '</span>'
-                    . '<br><span class="label">نشانی: ' . $this->escape((string)($contact['address'] ?? '—')) . '</span></td>
-                <td><b>فروشنده / ثبت‌کننده</b><br>' . $this->escape($owner)
+                <td>' . $this->partyHtml('خریدار / سازمان', (string)$contact['name'], (string)($contact['phone'] ?? ''), (string)($contact['address'] ?? ''), (string)($contact['logo_data'] ?? '')) . '</td>
+                <td>' . $this->partyHtml('فروشنده / صادرکننده', $owner, (string)($issuerProfile['phone'] ?? ''), (string)($issuerProfile['address'] ?? ''), (string)($issuerProfile['logo_data'] ?? ''))
                     . '<br><span class="label">شماره ثبت: ' . (int)$invoice['tx_id'] . '</span></td>
             </tr></table>
             <div class="section">اقلام فاکتور</div>
@@ -411,7 +422,23 @@ final class OrganizationInvoiceService
             : 'ORG-' . str_pad((string)$previousId, 8, '0', STR_PAD_LEFT);
     }
 
-    /** @param array<string,mixed> $transaction @param list<string> $memberNames */
+    private function partyHtml(string $title, string $name, string $phone, string $address, string $logoData): string
+    {
+        $html = '<b>' . $this->escape($title) . '</b><br>';
+        if ($logoData !== '') {
+            $html .= '<div class="party-logo"><img src="' . $this->escape($logoData) . '" /></div>';
+        }
+        $html .= '<b>' . $this->escape($name) . '</b>';
+        if ($phone !== '') {
+            $html .= '<br><span class="label">تلفن: ' . $this->escape($phone) . '</span>';
+        }
+        if ($address !== '') {
+            $html .= '<br><span class="label">نشانی: ' . $this->escape($address) . '</span>';
+        }
+        return $html;
+    }
+
+    /** @param array<string,mixed> $transaction @param list<string> $memberNames @param array<string,mixed> $contact @param array<string,mixed> $issuerProfile */
     private function render(
         string $path,
         array $transaction,
@@ -419,7 +446,9 @@ final class OrganizationInvoiceService
         string $owner,
         array $memberNames,
         string $defaultInvoiceNote,
-        ?string $previousInvoiceNumber
+        ?string $previousInvoiceNumber,
+        array $contact,
+        array $issuerProfile
     ): void {
         if (!is_dir($this->dir) && !mkdir($this->dir, 0775, true) && !is_dir($this->dir)) {
             throw new \RuntimeException('Could not create organization invoice directory.');
@@ -459,6 +488,8 @@ final class OrganizationInvoiceService
             .label { color: #65758b; font-size: 8pt; }
             .party { width: 100%; margin-top: 14px; border-collapse: collapse; }
             .party td { width: 50%; border: 1px solid #dfe5ec; background: #f5f7fa; padding: 9px 12px; line-height: 1.8; }
+            .party-logo { width: 48px; height: 48px; margin-bottom: 4px; }
+            .party-logo img { width: 48px; height: 48px; }
             .section { font-family: btitr; color: #17345c; margin: 16px 0 7px; font-size: 12pt; }
             .items { width: 100%; border-collapse: collapse; }
             .items th { background: #f0f0f0; border: 1px solid #dfdfdf; padding: 8px 4px; font-size: 8pt; }
@@ -488,8 +519,10 @@ final class OrganizationInvoiceService
                 </tr>
             </table>
             <table class="party" cellpadding="0" cellspacing="0"><tr>
-                <td><b>خریدار / حساب</b><br>' . $this->escape($organization) . '<br><span class="label">تعداد اعضا: ' . count($memberNames) . '</span></td>
-                <td><b>ثبت‌کننده</b><br>' . $this->escape($owner) . '<br><span class="label">حساب صادرکننده: ' . $this->escape($owner) . '</span></td>
+                <td>' . $this->partyHtml('خریدار / سازمان', $organization, (string)($contact['phone'] ?? ''), (string)($contact['address'] ?? ''), (string)($contact['logo_data'] ?? ''))
+                    . '<br><span class="label">تعداد اعضا: ' . count($memberNames) . '</span></td>
+                <td>' . $this->partyHtml('فروشنده / صادرکننده', $owner, (string)($issuerProfile['phone'] ?? ''), (string)($issuerProfile['address'] ?? ''), (string)($issuerProfile['logo_data'] ?? ''))
+                    . '<br><span class="label">حساب صادرکننده</span></td>
             </tr></table>
             <div class="section">شرح خدمات / تراکنش</div>
             <table class="items" cellpadding="0" cellspacing="0"><thead><tr>

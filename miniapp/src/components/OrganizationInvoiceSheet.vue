@@ -89,7 +89,10 @@ async function submit() {
 <template>
   <Sheet title="فاکتور جدید سازمان" @close="emit('close')">
     <form @submit.prevent="submit">
-      <p class="muted" style="margin: 0 0 12px">سازمان: {{ person.name }} · مبلغ نهایی به‌عنوان بدهی در حساب ثبت می‌شود و PDF برای تو و اعضا ارسال خواهد شد.</p>
+      <p class="muted" style="margin: 0 0 12px">
+        خریدار: {{ person.name }} · مشخصات فروشنده از «مشخصات صادرکنندهٔ فاکتور» در صفحهٔ خانه می‌آید.
+        مبلغ نهایی به‌عنوان بدهی ثبت و PDF برای تو و اعضا ارسال می‌شود.
+      </p>
       <section v-for="(item, index) in items" :key="item.id" class="invoice-item">
         <header class="invoice-item-head">
           <b>قلم {{ fmt(index + 1) }}</b>

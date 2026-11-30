@@ -1,6 +1,7 @@
 <script setup>
 import { ref, onMounted, nextTick } from 'vue'
 import Sheet from './Sheet.vue'
+import LogoField from './LogoField.vue'
 import { api } from '../api'
 import { haptic } from '../tg'
 
@@ -11,6 +12,7 @@ const name = ref(props.person?.name ?? '')
 const contactType = ref(props.person?.contact_type ?? 'person')
 const phone = ref(props.person?.phone ?? '')
 const address = ref(props.person?.address ?? '')
+const logoData = ref(props.person?.logo_data ?? '')
 const busy = ref(false)
 const error = ref('')
 const el = ref(null)
@@ -23,12 +25,12 @@ async function submit() {
     const res = props.person
       ? await api.post(`/people/${props.person.id}/update`, {
           name: name.value,
-          ...(contactType.value === 'organization' ? { phone: phone.value, address: address.value } : {}),
+          ...(contactType.value === 'organization' ? { phone: phone.value, address: address.value, logo_data: logoData.value } : {}),
         })
       : await api.post('/people', {
           name: name.value,
           contact_type: contactType.value,
-          ...(contactType.value === 'organization' ? { phone: phone.value, address: address.value } : {}),
+          ...(contactType.value === 'organization' ? { phone: phone.value, address: address.value, logo_data: logoData.value } : {}),
         })
     haptic.ok()
     emit('saved', res.person)
@@ -62,6 +64,7 @@ onMounted(() => nextTick(() => el.value?.focus()))
         <input id="org-phone" v-model="phone" class="field" maxlength="50" inputmode="tel" autocomplete="tel" />
         <label class="label" for="org-address">نشانی <span class="muted">(اختیاری)</span></label>
         <textarea id="org-address" v-model="address" class="field" maxlength="1000" rows="3" autocomplete="street-address" />
+        <LogoField id="org-logo" v-model="logoData" />
       </template>
       <p v-if="error" class="err" role="alert">{{ error }}</p>
       <button class="btn btn-accent full" :disabled="busy">{{ person ? 'ذخیره' : contactType === 'organization' ? 'افزودن سازمان' : 'افزودن شخص' }}</button>

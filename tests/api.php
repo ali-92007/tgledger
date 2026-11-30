@@ -94,6 +94,22 @@ $other = InitData::sign(['auth_date' => (string)time(), 'user' => ['id' => A, 'f
 check(req(null, 'GET', '/me', null, [], $other)[0] === 401, 'signed with another bot token → 401');
 check(req(null, 'GET', '/me', null, [], initData(A, 'x', time() - 90000))[0] === 401, 'expired initData → 401');
 check(req(A, 'GET', '/me')[0] === 200, 'valid initData → 200');
+$tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jA3sAAAAASUVORK5CYII=';
+[$s, $r] = req(A, 'GET', '/issuer-profile');
+check($s === 200 && $r['profile']['company_name'] === '', 'issuer profile starts empty for each user');
+[$s, $r] = req(A, 'POST', '/issuer-profile', [
+    'company_name' => 'پیشگامان',
+    'phone' => '۰۲۱۱۲۳۴۵',
+    'address' => 'تهران',
+    'logo_data' => $tinyPng,
+]);
+check($s === 200 && $r['profile']['company_name'] === 'پیشگامان'
+    && $r['profile']['logo_data'] === $tinyPng, 'issuer profile stores company details and a validated logo');
+check(req(B, 'GET', '/issuer-profile')[1]['profile']['company_name'] === '', 'issuer profile is private to its owner');
+check(req(A, 'POST', '/issuer-profile', [
+    'company_name' => 'پیشگامان',
+    'logo_data' => 'data:image/svg+xml;base64,PHN2Zy8+',
+])[0] === 422, 'issuer profile rejects unsupported logo formats');
 $widget = telegramWidgetData(['id' => 1004, 'first_name' => 'Browser', 'username' => 'browser_user', 'auth_date' => time()]);
 $widgetResponse = $kernel->handle('POST', '/auth/telegram', [], [], json_encode($widget));
 preg_match('/tgledger_session=([a-f0-9]{64})/', $widgetResponse->headers['Set-Cookie'] ?? '', $sessionMatch);
@@ -236,6 +252,12 @@ check(req(A, 'POST', "/people/{$orgId}/update", ['invoice_note' => str_repeat('�
 [$s, $r] = req(A, 'POST', "/people/{$orgId}/update", ['phone' => '۰۲۱۹۹۹', 'address' => 'نشانی جدید']);
 check($s === 200 && $r['person']['phone'] === '۰۲۱۹۹۹' && $r['person']['address'] === 'نشانی جدید',
     'organization contact details can be edited');
+[$s, $r] = req(A, 'POST', "/people/{$orgId}/update", ['logo_data' => $tinyPng]);
+check($s === 200 && $r['person']['logo_data'] === $tinyPng
+    && req(A, 'GET', "/people/{$orgId}")[1]['person']['logo_data'] === $tinyPng,
+    'organization logo is saved and returned on its details page');
+check(!array_key_exists('logo_data', req(A, 'GET', '/people')[1]['people'][0] ?? []),
+    'organization logos are excluded from the large people-list response');
 check(req(B, 'POST', "/people/{$orgId}/update", ['phone' => 'غیرمجاز'])[0] === 404,
     'organization members cannot change contact details');
 check(req(A, 'POST', "/people/{$ali}/update", ['phone' => '۰۹۱۲'])[0] === 422,
