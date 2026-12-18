@@ -66,7 +66,10 @@ final class App
 
         $di->set(Config::class, fn() => $cfg);
         $di->set(Database::class, fn() => self::database($cfg));
-        $di->set(Api::class, fn() => $api ?? new Api((string)$cfg->get('BOT_TOKEN', '')));
+        $di->set(Api::class, fn() => $api ?? new Api(
+            (string)$cfg->get('BOT_TOKEN', ''),
+            (string)$cfg->get('TELEGRAM_API_BASE_URL', Api::DEFAULT_BASE_URL)
+        ));
         $di->set(EventBus::class, fn(Container $d) => new EventBus($d->get(Database::class)));
 
         $di->set(UserRepo::class, fn(Container $d) => new UserRepo($d->get(Database::class)));

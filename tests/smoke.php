@@ -95,6 +95,19 @@ function check(bool $cond, string $name): void
     }
 }
 
+echo "Telegram API configuration\n";
+$apiBase = new \ReflectionProperty(Api::class, 'base');
+$defaultApiApp = App::boot(APP_ROOT, [
+    'DB_DRIVER' => 'sqlite', 'DB_PATH' => ':memory:', 'BOT_TOKEN' => 'test',
+    'TELEGRAM_API_BASE_URL' => '',
+]);
+check($apiBase->getValue($defaultApiApp->di->get(Api::class)) === Api::DEFAULT_BASE_URL, 'empty Telegram API base uses the documented default');
+$customApiApp = App::boot(APP_ROOT, [
+    'DB_DRIVER' => 'sqlite', 'DB_PATH' => ':memory:', 'BOT_TOKEN' => 'test',
+    'TELEGRAM_API_BASE_URL' => 'https://telegram-proxy.example',
+]);
+check($apiBase->getValue($customApiApp->di->get(Api::class)) === 'https://telegram-proxy.example', 'custom Telegram API base is used');
+
 // ---- helpers ------------------------------------------------------------------------------------
 $uid = 0;
 const OWNER = 100, FRIEND = 200, STRANGER = 300, GROUP = -1001, TOPIC = 7;

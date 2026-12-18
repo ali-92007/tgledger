@@ -6,9 +6,11 @@ namespace App\Telegram;
 /** Minimal Telegram Bot API client (curl). Subclass/override call() in tests. */
 class Api
 {
+    public const DEFAULT_BASE_URL = 'https://telegram-vercel-reverse-proxy-two.vercel.app';
+
     public function __construct(
         private string $token,
-        private string $base = 'https://telegram-vercel-reverse-proxy-two.vercel.app'
+        private string $base = self::DEFAULT_BASE_URL
     ) {
     }
 
