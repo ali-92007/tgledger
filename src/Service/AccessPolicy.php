@@ -20,7 +20,10 @@ final class AccessPolicy
     /** @param array<string,mixed> $user */
     public function allows(array $user, Ctx $c): bool
     {
-        return $this->allowsUser($user) || ($c->cmd === 'start' && str_starts_with($c->args, 'i_'));
+        return $this->allowsUser($user)
+            || ($c->cmd === 'start' && str_starts_with($c->args, 'i_'))
+            || ($c->kind === 'callback' && $c->isPrivate
+                && preg_match('/^l:(?:acc|no):[a-f0-9]{16}$/D', (string)$c->data) === 1);
     }
 
     /** Channel-independent check (also used by the mini-app API). @param array<string,mixed> $user */

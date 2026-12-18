@@ -82,7 +82,7 @@ final class FakeApi extends Api
 }
 
 $api = new FakeApi();
-$app = App::boot(APP_ROOT, [...testDb(), 'BOT_USERNAME' => 'ledger_bot', 'ALLOWED_USERS' => '', 'WEBHOOK_SECRET' => '', 'WEBAPP_URL' => 'https://example.com/app/'], $api);
+$app = App::boot(APP_ROOT, [...testDb(), 'BOT_USERNAME' => 'ledger_bot', 'ALLOWED_USERS' => '100,300', 'WEBHOOK_SECRET' => '', 'WEBAPP_URL' => 'https://example.com/app/'], $api);
 $ledger = $app->di->get(LedgerService::class);
 
 $fails = 0;
@@ -287,11 +287,15 @@ $token = $mm[1] ?? 'none';
 $m = $api->mark();
 say(FRIEND, '/start i_' . $token);
 check(str_contains($api->joined($m, FRIEND), 'قبول کنی'), 'friend sees consent screen');
-say(STRANGER, '/start i_' . $token);
+press(FRIEND, 'l:no:');
+check(str_contains($api->joined($m, FRIEND), 'لینک رد شد') && !str_contains($api->joined($m, FRIEND), 'ربات خصوصی است'), 'non-allowed invitee can decline without being blocked');
+say(FRIEND, '/start i_' . $token);
 press(FRIEND, 'l:acc:');
 $row = $app->di->get(\App\Core\Database::class)->one('SELECT linked_user_id FROM contacts WHERE id = ?', [contactId(OWNER, 'علی')]);
 check((int)$row['linked_user_id'] === FRIEND, 'accepting links the contact to the friend');
+check(str_contains($api->joined($m, FRIEND), 'وصل شدی') && !str_contains($api->joined($m, FRIEND), 'ربات خصوصی است'), 'non-allowed invitee can accept and becomes allowed through the invitation');
 check(str_contains($api->joined($m, OWNER), 'دعوتت را قبول کرد'), 'owner is told the invite was accepted');
+say(STRANGER, '/start i_' . $token);
 
 $m = $api->mark();
 say(OWNER, '/add علی 100k تست اعلان', GROUP, TOPIC);
