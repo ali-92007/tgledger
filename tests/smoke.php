@@ -127,6 +127,18 @@ function say(int $u, string $text, ?int $chat = null, int $thread = 0): void
     $app->handle(['update_id' => ++$uid, 'message' => $m]);
 }
 
+function shareContact(int $u, string $phone, ?int $contactUserId = null): void
+{
+    global $app, $uid;
+    $app->handle(['update_id' => ++$uid, 'message' => [
+        'message_id' => 1,
+        'from' => from($u),
+        'chat' => chatOf($u),
+        'contact' => ['user_id' => $contactUserId ?? $u, 'first_name' => 'کاربر', 'phone_number' => $phone],
+        'date' => time(),
+    ]]);
+}
+
 /** Press the newest inline button whose callback_data starts with $prefix (as the real client would). */
 function press(int $u, string $prefix): bool
 {
@@ -290,6 +302,21 @@ check(bal(OWNER, 'علی') === $before, 'double undo does not double revert');
 // ---- friend link ------------------------------------------------------------------------------
 echo "Friend link, notifications, claims\n";
 $m = $api->mark();
+say(OWNER, '/profile');
+say(OWNER, 'حسن رضایی');
+shareContact(OWNER, '+989999999999', STRANGER);
+check(str_contains($api->joined($m, OWNER), 'فقط شمارهٔ خودت'), 'profile rejects sharing someone else’s contact');
+shareContact(OWNER, '+989121234567');
+say(OWNER, 'تهران، خیابان نمونه');
+$ownerProfile = $app->di->get(\App\Repo\UserRepo::class)->find(OWNER);
+check($ownerProfile['profile_name'] === 'حسن رضایی'
+    && $ownerProfile['profile_phone'] === '+989121234567'
+    && $ownerProfile['profile_address'] === 'تهران، خیابان نمونه', 'personal profile stores name, own Telegram phone, and address');
+$profileMenuMark = $api->mark();
+say(OWNER, '/menu');
+check(str_contains(json_encode(array_slice($api->sent, $profileMenuMark), JSON_UNESCAPED_UNICODE), 'm:profile'), 'private menu offers profile editing');
+
+$m = $api->mark();
 press(OWNER, 'p:v:');
 say(OWNER, '/person link علی', GROUP, TOPIC);
 $link = $api->joined($m, GROUP);
@@ -299,7 +326,11 @@ $token = $mm[1] ?? 'none';
 
 $m = $api->mark();
 say(FRIEND, '/start i_' . $token);
-check(str_contains($api->joined($m, FRIEND), 'قبول کنی'), 'friend sees consent screen');
+check(str_contains($api->joined($m, FRIEND), 'قبول کنی') && str_contains($api->joined($m, FRIEND), 'حسن رضایی'), 'friend sees consent screen with the owner profile name');
+check(!str_contains($api->joined($m, FRIEND), '+989121234567') && !str_contains($api->joined($m, FRIEND), 'خیابان نمونه'), 'invite screen does not disclose profile phone or address');
+check(press(FRIEND, 'm:profile') && str_contains($api->joined($m, FRIEND), 'مشخصات شخصی')
+    && !str_contains($api->joined($m, FRIEND), 'ربات خصوصی است'), 'invitee can open their personal profile before accepting');
+say(FRIEND, '/start i_' . $token);
 press(FRIEND, 'l:no:');
 check(str_contains($api->joined($m, FRIEND), 'لینک رد شد') && !str_contains($api->joined($m, FRIEND), 'ربات خصوصی است'), 'non-allowed invitee can decline without being blocked');
 say(FRIEND, '/start i_' . $token);

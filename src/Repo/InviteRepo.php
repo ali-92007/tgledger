@@ -31,7 +31,7 @@ final class InviteRepo
     {
         return $this->db->one(
             'SELECT i.*, c.name AS contact_name, c.contact_type, c.linked_user_id, c.archived_at,
-                    u.first_name, u.last_name, u.username
+                    u.first_name, u.last_name, u.username, u.profile_name
                FROM invites i JOIN contacts c ON c.id = i.contact_id JOIN users u ON u.id = i.owner_id
               WHERE i.token = ? AND i.used_at IS NULL AND i.expires_at > ?',
             [$token, time()]

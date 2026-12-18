@@ -20,6 +20,7 @@ final class CoreModule implements ModuleInterface, ApiProviderInterface
     private const HANDLERS = [
         HomeHandler::class, PersonHandler::class, EntryHandler::class,
         StatementHandler::class, SettlementHandler::class, ShareHandler::class, GroupHandler::class,
+        PersonalProfileHandler::class,
     ];
 
     public function name(): string

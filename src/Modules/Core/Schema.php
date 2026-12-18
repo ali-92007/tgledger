@@ -366,6 +366,15 @@ CREATE TABLE issuer_profiles (
     CONSTRAINT fk_issuer_profile_user FOREIGN KEY (user_id) REFERENCES users(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 SQL],
+            'core_010_personal_profiles' => ['sqlite' => <<<'SQL'
+ALTER TABLE users ADD COLUMN profile_name TEXT;
+ALTER TABLE users ADD COLUMN profile_phone TEXT;
+ALTER TABLE users ADD COLUMN profile_address TEXT;
+SQL, 'mysql' => <<<'SQL'
+ALTER TABLE users ADD COLUMN profile_name VARCHAR(100) NULL;
+ALTER TABLE users ADD COLUMN profile_phone VARCHAR(50) NULL;
+ALTER TABLE users ADD COLUMN profile_address TEXT NULL;
+SQL],
         ];
     }
 

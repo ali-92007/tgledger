@@ -131,7 +131,7 @@ final class Router
             return;
         }
 
-        if ($c->text !== null) {
+        if ($c->text !== null || $c->contact !== null) {
             $st = $c->state();
             if ($st !== null && isset($this->states[$st['name']])) {
                 ($this->states[$st['name']])($c, $st['data']);

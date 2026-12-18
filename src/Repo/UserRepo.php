@@ -4,6 +4,8 @@ declare(strict_types=1);
 namespace App\Repo;
 
 use App\Core\Database;
+use App\Support\Text;
+use App\Support\UserError;
 
 final class UserRepo
 {
@@ -45,9 +47,39 @@ final class UserRepo
         $this->db->exec('UPDATE users SET invited = 1 WHERE id = ?', [$id]);
     }
 
+    public function setProfileName(int $id, string $name): void
+    {
+        $name = Text::squash($name);
+        if ($name === '' || mb_strlen($name) > 100) {
+            throw new UserError('نام و نام خانوادگی باید بین ۱ تا ۱۰۰ نویسه باشد.');
+        }
+        $this->db->exec('UPDATE users SET profile_name = ? WHERE id = ?', [$name, $id]);
+    }
+
+    public function setProfilePhone(int $id, string $phone): void
+    {
+        $phone = Text::squash($phone);
+        if (mb_strlen($phone) > 50) {
+            throw new UserError('شماره تلفن حداکثر ۵۰ نویسه باشد.');
+        }
+        $this->db->exec('UPDATE users SET profile_phone = ? WHERE id = ?', [$phone === '' ? null : $phone, $id]);
+    }
+
+    public function setProfileAddress(int $id, string $address): void
+    {
+        $address = trim(str_replace(["\r\n", "\r"], "\n", $address));
+        if (mb_strlen($address) > 1000) {
+            throw new UserError('نشانی حداکثر ۱۰۰۰ نویسه باشد.');
+        }
+        $this->db->exec('UPDATE users SET profile_address = ? WHERE id = ?', [$address === '' ? null : $address, $id]);
+    }
+
     /** @param array<string,mixed> $u */
     public static function displayName(array $u): string
     {
+        if (trim((string)($u['profile_name'] ?? '')) !== '') {
+            return (string)$u['profile_name'];
+        }
         $n = trim(($u['first_name'] ?? '') . ' ' . ($u['last_name'] ?? ''));
         if ($n !== '') {
             return $n;

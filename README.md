@@ -19,6 +19,7 @@ php bin/setwebhook.php      # ثبت وبهوک و منوی دستورها
 
 هاست فقط پوشه‌ی `public/` را سرو کند؛ مطمئن شوید `.env` و `storage/` از طریق وب قابل‌دسترسی نیستند.
 برای استفاده از پراکسی سفارشی تلگرام، مقدار `TELEGRAM_API_BASE_URL` را در `.env` تغییر دهید؛ مقدار پیش‌فرض `https://telegram-vercel-reverse-proxy-two.vercel.app` است.
+ثبت نام کامل، شماره تلفن و نشانی اختیاری است؛ از دکمهٔ «مشخصات شخصی» یا دستور `/profile` آن‌ها را وارد کنید. نام کامل در دعوت نمایش داده و اطلاعات پروفایل به‌عنوان پیش‌فرض صادرکننده در فاکتور استفاده می‌شود؛ مشخصات جداگانهٔ صادرکننده اولویت دارند. تلفن و نشانی فقط در فاکتور نمایش داده می‌شوند.
 
 برای اجرا بدون HTTPS یا در محیط لوکال:
 
@@ -152,6 +153,7 @@ php bin/setwebhook.php      # Register the webhook and bot command menu
 
 The host should serve only the `public/` directory, or at minimum must prevent public access to `.env` and `storage/`.
 To use a custom Telegram proxy, set `TELEGRAM_API_BASE_URL` in `.env`; the default is `https://telegram-vercel-reverse-proxy-two.vercel.app`.
+Full name, phone number, and address are optional. Set or edit them with the “Personal details” button or `/profile`; the full name appears in invitations and is the default invoice issuer name, while phone and address are invoice defaults. Explicit issuer details take precedence, and phone/address are never shown in invitations.
 
 To run without HTTPS or in a local environment:
 

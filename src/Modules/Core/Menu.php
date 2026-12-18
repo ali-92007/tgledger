@@ -81,6 +81,9 @@ final class Menu
         if ($extra) {
             $rows[] = $extra;
         }
+        if ($private) {
+            $rows[] = [Kb::btn('👤 مشخصات شخصی', 'm:profile')];
+        }
         $rows[] = [Kb::btn('🏠 گروه‌ها', 'g:list'), Kb::btn('❓ راهنما', 'm:help')];
         return Kb::inline($rows);
     }

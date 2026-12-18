@@ -23,6 +23,8 @@ final class Ctx
     public bool $isGroup = false;
     public bool $isPrivate = false;
     public ?string $text = null;
+    /** @var array<string,mixed>|null */
+    public ?array $contact = null;
     public ?string $cmd = null;
     public string $args = '';
     public bool $foreignCommand = false;
@@ -47,6 +49,7 @@ final class Ctx
             $msg = $u['message'];
             $c->from = $msg['from'] ?? [];
             $c->text = isset($msg['text']) ? (string)$msg['text'] : null;
+            $c->contact = isset($msg['contact']) && is_array($msg['contact']) ? $msg['contact'] : null;
             $c->messageId = (int)($msg['message_id'] ?? 0);
         } elseif (isset($u['callback_query'])) {
             $cb = $u['callback_query'];

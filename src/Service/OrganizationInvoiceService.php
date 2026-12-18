@@ -41,9 +41,7 @@ final class OrganizationInvoiceService
 
         $ownerId = (int)$transaction['user_id'];
         $members = $this->contacts->membersForOwner($ownerId, (int)$contact['id']);
-        $owner = UserRepo::displayName($this->users->find($ownerId));
-        $issuerProfile = $this->issuerProfiles->find($ownerId) ?? [];
-        $issuerName = trim((string)($issuerProfile['company_name'] ?? '')) ?: $owner;
+        [$issuerName, $issuerProfile] = $this->issuerDetails($ownerId);
         $memberNames = array_map(
             static fn(array $member): string => UserRepo::displayName($member),
             $members
@@ -255,9 +253,7 @@ final class OrganizationInvoiceService
         int $createdAt
     ): void {
         $members = $this->contacts->membersForOwner($userId, (int)$contact['id']);
-        $owner = UserRepo::displayName($this->users->find($userId));
-        $issuerProfile = $this->issuerProfiles->find($userId) ?? [];
-        $issuerName = trim((string)($issuerProfile['company_name'] ?? '')) ?: $owner;
+        [$issuerName, $issuerProfile] = $this->issuerDetails($userId);
         $memberNames = array_map(static fn(array $member): string => UserRepo::displayName($member), $members);
         $filename = 'organization-invoice-' . $invoice['invoice_no'] . '.pdf';
         $path = rtrim($this->dir, '/') . '/' . $filename;
@@ -416,10 +412,22 @@ final class OrganizationInvoiceService
         if ($previousId === null) {
             return null;
         }
+
         $invoiceNo = $this->db->val('SELECT invoice_no FROM organization_invoices WHERE tx_id = ?', [$previousId]);
         return is_string($invoiceNo) && $invoiceNo !== ''
             ? $invoiceNo
             : 'ORG-' . str_pad((string)$previousId, 8, '0', STR_PAD_LEFT);
+    }
+
+    /** @return array{0:string,1:array<string,mixed>} */
+    private function issuerDetails(int $userId): array
+    {
+        $user = $this->users->find($userId);
+        $profile = $this->issuerProfiles->find($userId) ?? [];
+        $issuerName = trim((string)($profile['company_name'] ?? '')) ?: UserRepo::displayName($user);
+        $profile['phone'] = trim((string)($profile['phone'] ?? '')) ?: ($user['profile_phone'] ?? '');
+        $profile['address'] = trim((string)($profile['address'] ?? '')) ?: ($user['profile_address'] ?? '');
+        return [$issuerName, $profile];
     }
 
     private function partyHtml(string $title, string $name, string $phone, string $address, string $logoData): string
