@@ -1,5 +1,5 @@
 # TgLedger
-
+<img src="https://github.com/ali-92007/tgledger/blob/docs/readme-improvement/banner.png?raw=true" alt="banner" />
 <div dir="rtl" lang="fa">
 
 یک دفتر حساب شخصی برای بدهی‌ها و طلب‌ها با افراد، در چت خصوصی یا تاپیک‌های گروه خصوصی تلگرام. هر حساب‌کاربر کاملاً جدا و مستقل است.
