@@ -107,13 +107,13 @@ final class LedgerService
     }
 
     /** @return array{rows:list<array<string,mixed>>, page:int, pages:int, total:int} */
-    public function statementPage(int $userId, ?int $contactId, int $page, int $perPage = 8, int|string|null $scope = null): array
+    public function statementPage(int $userId, ?int $contactId, int $page, int $perPage = 8, int|string|null $scope = null, ?string $accountScope = null): array
     {
-        $total = $this->tx->count($userId, $contactId, $scope);
+        $total = $this->tx->count($userId, $contactId, $scope, $accountScope);
         $pages = max(1, (int)ceil($total / $perPage));
         $page = min(max(1, $page), $pages);
         return [
-            'rows' => $this->tx->page($userId, $contactId, $perPage, ($page - 1) * $perPage, $scope),
+            'rows' => $this->tx->page($userId, $contactId, $perPage, ($page - 1) * $perPage, $scope, $accountScope),
             'page' => $page, 'pages' => $pages, 'total' => $total,
         ];
     }
@@ -131,9 +131,9 @@ final class LedgerService
     }
 
     /** @return array{people:list<array<string,mixed>>, receivable:int, payable:int, net:int} */
-    public function summary(int $userId): array
+    public function summary(int $userId, ?string $accountScope = 'personal'): array
     {
-        $people = $this->contacts->listWithBalance($userId);
+        $people = $this->contacts->listWithBalance($userId, $accountScope);
         $recv = $pay = 0;
         foreach ($people as $p) {
             $b = (int)$p['balance'];

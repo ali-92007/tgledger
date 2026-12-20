@@ -13,7 +13,7 @@ use App\Support\UserError;
 final class ContactRepo
 {
     public const MAX_PER_USER = 500;
-    private const LIGHT_COLUMNS = 'id, user_id, name, name_norm, note, linked_user_id, notify, archived_at, created_at, contact_type, invoice_note, phone, address';
+    private const LIGHT_COLUMNS = 'id, user_id, name, name_norm, note, linked_user_id, notify, archived_at, created_at, contact_type, account_scope, invoice_note, phone, address';
 
     public function __construct(private Database $db)
     {
@@ -26,9 +26,13 @@ final class ContactRepo
         string $type = 'person',
         string $phone = '',
         string $address = '',
-        string $logoData = ''
+        string $logoData = '',
+        string $accountScope = 'personal'
     ): array
     {
+        if (!in_array($accountScope, ['personal', 'family'], true)) {
+            throw new UserError('حوزه حساب نامعتبر است.');
+        }
         if (!in_array($type, ['person', 'organization'], true)) {
             throw new UserError('نوع مخاطب نامعتبر است.');
         }
@@ -49,9 +53,9 @@ final class ContactRepo
             throw new UserError('به سقف تعداد افراد رسیدی.');
         }
         $id = $this->db->insert(
-            'INSERT INTO contacts (user_id, name, name_norm, contact_type, phone, address, logo_data, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-            [$userId, $name, $norm, $type, $type === 'organization' ? $phone : null,
+            'INSERT INTO contacts (user_id, name, name_norm, contact_type, account_scope, phone, address, logo_data, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [$userId, $name, $norm, $type, $accountScope, $type === 'organization' ? $phone : null,
                 $type === 'organization' ? $address : null, $type === 'organization' ? $logoData : null, time()]
         );
         return $this->find($userId, $id) ?? throw new \LogicException('contact insert');
@@ -103,21 +107,41 @@ final class ContactRepo
     }
 
     /** People with balances, biggest absolute balance first. @return list<array<string,mixed>> */
-    public function listWithBalance(int $userId): array
+    public function listWithBalance(int $userId, ?string $accountScope = null): array
     {
+        $scopeSql = '';
+        $params = [$userId];
+        if ($accountScope !== null) {
+            if (!in_array($accountScope, ['personal', 'family'], true)) {
+                throw new UserError('حوزه حساب نامعتبر است.');
+            }
+            $scopeSql = ' AND c.account_scope = ?';
+            $params[] = $accountScope;
+        }
         return $this->db->all(
             'SELECT c.id, c.user_id, c.name, c.name_norm, c.note, c.linked_user_id, c.notify,
-                    c.archived_at, c.created_at, c.contact_type, c.invoice_note, c.phone, c.address,
+                    c.archived_at, c.created_at, c.contact_type, c.account_scope, c.invoice_note, c.phone, c.address,
                     COALESCE(SUM(t.delta), 0) AS balance, COUNT(t.id) AS tx_count,
                     CASE WHEN c.contact_type = \'organization\'
                          THEN (SELECT COUNT(*) FROM organization_members om WHERE om.contact_id = c.id)
                          ELSE (c.linked_user_id IS NOT NULL) END AS member_count
                FROM contacts c
                LEFT JOIN transactions t ON t.contact_id = c.id AND t.voided_at IS NULL
-              WHERE c.user_id = ? AND c.archived_at IS NULL
+              WHERE c.user_id = ? AND c.archived_at IS NULL' . $scopeSql . '
               GROUP BY c.id
               ORDER BY ABS(COALESCE(SUM(t.delta), 0)) DESC, c.name_norm',
-            [$userId]
+            $params
+        );
+    }
+
+    public function setAccountScope(int $userId, int $id, string $accountScope): void
+    {
+        if (!in_array($accountScope, ['personal', 'family'], true)) {
+            throw new UserError('حوزه حساب نامعتبر است.');
+        }
+        $this->db->exec(
+            'UPDATE contacts SET account_scope = ? WHERE id = ? AND user_id = ?',
+            [$accountScope, $id, $userId]
         );
     }
 

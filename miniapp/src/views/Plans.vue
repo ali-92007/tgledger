@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import PlanSheet from '../components/PlanSheet.vue'
@@ -17,13 +17,21 @@ const sectionSummary = ref({
   pay: { remaining: 0, paid: 0, total: 0, remaining_n: 0, paid_n: 0, active_count: 0, next_installment_amount: 0 },
 })
 const activeSection = ref('receive')
+const accountScope = ref('personal')
 const error = ref('')
 const sheet = ref(false)
 const busy = ref(0)
+let loadSequence = 0
 
 async function load() {
+  const sequence = ++loadSequence
   try {
-    const [p, s, u] = await Promise.all([api.get('/plans'), api.get('/shared-plans'), api.get('/upcoming')])
+    const [p, s, u] = await Promise.all([
+      api.get('/plans', { scope: accountScope.value }),
+      api.get('/shared-plans', { scope: accountScope.value }),
+      api.get('/upcoming', { scope: accountScope.value }),
+    ])
+    if (sequence !== loadSequence) return
     mine.value = p.plans
     totals.value = { to_receive: p.to_receive, to_pay: p.to_pay }
     shared.value = s.plans
@@ -45,6 +53,7 @@ onMounted(async () => {
   if (store.people === null) loadPeople().catch(() => {})
   load()
 })
+watch(accountScope, load)
 
 const people = computed(() => store.people || [])
 const soon = computed(() =>
@@ -94,6 +103,17 @@ async function created(plan) {
   <div v-else-if="mine === null" class="list" aria-busy="true"><div v-for="i in 3" :key="i" class="skeleton" /></div>
 
   <template v-else>
+    <div class="plan-tabs" role="tablist" aria-label="حوزه حساب اقساط">
+      <button type="button" role="tab" :class="{ on: accountScope === 'personal' }" :aria-selected="accountScope === 'personal'" @click="accountScope = 'personal'">
+        <span>حساب من</span>
+        <small>وام‌ها و چک‌های شخصی</small>
+      </button>
+      <button type="button" role="tab" :class="{ on: accountScope === 'family' }" :aria-selected="accountScope === 'family'" @click="accountScope = 'family'">
+        <span>حساب‌های خانوادگی</span>
+        <small>مثل حساب پدر، جداگانه</small>
+      </button>
+    </div>
+
     <div class="plan-tabs" role="tablist" aria-label="نوع وام">
       <button type="button" role="tab" :class="{ on: activeSection === 'receive' }" :aria-selected="activeSection === 'receive'" @click="activeSection = 'receive'">
         <span>وام‌های داده‌شده</span>

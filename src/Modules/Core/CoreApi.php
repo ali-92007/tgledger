@@ -121,6 +121,7 @@ final class CoreApi
             'id' => (int)$p['id'],
             'name' => (string)$p['name'],
             'contact_type' => $type,
+            'account_scope' => (string)($p['account_scope'] ?? 'personal'),
             'balance' => $balance ?? (int)($p['balance'] ?? 0),
             'tx_count' => (int)($p['tx_count'] ?? 0),
             'linked' => $memberCount > 0,
@@ -232,7 +233,9 @@ final class CoreApi
 
     public function people(ApiContext $c): array
     {
-        return ['people' => array_map([$this, 'person'], $this->contacts()->listWithBalance($c->userId()))];
+        $scope = $c->str('scope');
+        $accountScope = in_array($scope, ['personal', 'family'], true) ? $scope : null;
+        return ['people' => array_map([$this, 'person'], $this->contacts()->listWithBalance($c->userId(), $accountScope))];
     }
 
     public function createPerson(ApiContext $c): array
@@ -241,10 +244,14 @@ final class CoreApi
         $phone = $this->bodyText($c, 'phone');
         $address = $this->bodyText($c, 'address');
         $logoData = $this->bodyText($c, 'logo_data');
+        $accountScope = $c->str('account_scope', 'personal');
+        if (!in_array($accountScope, ['personal', 'family'], true)) {
+            throw new UserError('حوزه حساب نامعتبر است.');
+        }
         if ($type !== 'organization' && ($phone !== '' || $address !== '' || $logoData !== '')) {
             throw new UserError('تلفن، نشانی و لوگو فقط برای سازمان‌ها قابل ثبت است.');
         }
-        $p = $this->contacts()->create($c->userId(), $c->str('name'), $type, $phone, $address, $logoData);
+        $p = $this->contacts()->create($c->userId(), $c->str('name'), $type, $phone, $address, $logoData, $accountScope);
         return ['person' => $this->person($p, 0)];
     }
 
@@ -285,6 +292,9 @@ final class CoreApi
         $this->di->get(\App\Core\Database::class)->transaction(function () use ($c, $p): void {
             if ($c->has('name')) {
                 $this->contacts()->rename($c->userId(), (int)$p['id'], $c->str('name'));
+            }
+            if ($c->has('account_scope')) {
+                $this->contacts()->setAccountScope($c->userId(), (int)$p['id'], $c->str('account_scope'));
             }
             if ($c->has('notify')) {
                 $this->contacts()->setNotify($c->userId(), (int)$p['id'], (bool)($c->body['notify'] ?? false));
@@ -381,7 +391,18 @@ final class CoreApi
         if ($cid > 0) {
             $this->ownedPerson($c, $cid);
         }
-        return $this->txPage($this->ledger()->statementPage($c->userId(), $cid ?: null, $c->int('page', 1, 1), $c->int('per', 20, 1, 50), $this->scope($c)));
+        $accountScope = $c->str('account_scope');
+        if ($accountScope !== '' && !in_array($accountScope, ['personal', 'family'], true)) {
+            throw new UserError('حوزه حساب نامعتبر است.');
+        }
+        return $this->txPage($this->ledger()->statementPage(
+            $c->userId(),
+            $cid ?: null,
+            $c->int('page', 1, 1),
+            $c->int('per', 20, 1, 50),
+            $this->scope($c),
+            $accountScope !== '' ? $accountScope : null
+        ));
     }
 
     public function createTransaction(ApiContext $c): array
