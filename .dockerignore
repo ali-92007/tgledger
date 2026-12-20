@@ -1,6 +1,9 @@
 .git
 .gitignore
 .env
-storage/*.sqlite*
-storage/logs/*
-miniapp/node_modules
+.env.*
+!.env.example
+storage/
+vendor/
+miniapp/node_modules/
+miniapp/.env*

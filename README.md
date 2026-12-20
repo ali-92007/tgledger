@@ -21,6 +21,26 @@ php bin/setwebhook.php      # ثبت وبهوک و منوی دستورها
 برای استفاده از پراکسی سفارشی تلگرام، مقدار `TELEGRAM_API_BASE_URL` را در `.env` تغییر دهید؛ مقدار پیش‌فرض `https://telegram-vercel-reverse-proxy-two.vercel.app` است.
 ثبت نام کامل، شماره تلفن و نشانی اختیاری است؛ از دکمهٔ «مشخصات شخصی» یا دستور `/profile` آن‌ها را وارد کنید. نام کامل در دعوت نمایش داده و اطلاعات پروفایل به‌عنوان پیش‌فرض صادرکننده در فاکتور استفاده می‌شود؛ مشخصات جداگانهٔ صادرکننده اولویت دارند. تلفن و نشانی فقط در فاکتور نمایش داده می‌شوند.
 
+### استقرار با Docker Compose
+
+1. فایل `.env.example` را به `.env` کپی کنید و `BOT_TOKEN`، یک `WEBHOOK_SECRET` تصادفی، `WEBHOOK_URL` و در صورت نیاز `WEBAPP_URL` را تنظیم کنید.
+2. یک پراکسی HTTPS عمومی را به پورت `8080` این سرور وصل کنید. آدرس `WEBHOOK_URL` باید از اینترنت به `index.php` داخل سرویس وب برسد؛ تلگرام وبهوک HTTP یا گواهی TLS نامعتبر را نمی‌پذیرد.
+3. اجرا کنید:
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+   سرویس وب migrationها را اجرا می‌کند، سرویس `webhook-setup` پس از آماده‌شدن وب ثبت وبهوک و دستورهای ربات را انجام می‌دهد و سرویس `remind` هر ساعت `bin/remind.php` را اجرا می‌کند. فایل SQLite و داده‌های `storage/` در volume پایدار نگه‌داری می‌شوند. `docker compose down` این داده‌ها را حذف نمی‌کند؛ از `docker compose down -v` استفاده نکنید مگر اینکه عمداً بخواهید دیتابیس پاک شود.
+
+   برای ثبت دوبارهٔ وبهوک یا به‌روزرسانی منوی ربات:
+
+   ```bash
+   docker compose run --rm webhook-setup
+   ```
+
+   مشاهدهٔ گزارش‌ها: `docker compose logs -f app webhook-setup remind`. اگر پورت دیگری برای پراکسی لازم است، `APP_PORT` را در `.env` تنظیم کنید.
+
 برای اجرا بدون HTTPS یا در محیط لوکال:
 
 ```bash
@@ -146,7 +166,7 @@ A personal ledger for debts and receivables with other people, in a private chat
 ## Setup
 
 ```bash
-cp .env.example .env        # Configure BOT_TOKEN, WEBHOOK_SECRET, and WEBHOOK_URL
+cp .env.example .env        # Configure BOT_TOKEN, WEBHOOK_SECRET, WEBHOOK_URL, and WEBAPP_URL
 php bin/migrate.php         # May also run automatically
 php bin/setwebhook.php      # Register the webhook and bot command menu
 ```
@@ -154,6 +174,20 @@ php bin/setwebhook.php      # Register the webhook and bot command menu
 The host should serve only the `public/` directory, or at minimum must prevent public access to `.env` and `storage/`.
 To use a custom Telegram proxy, set `TELEGRAM_API_BASE_URL` in `.env`; the default is `https://telegram-vercel-reverse-proxy-two.vercel.app`.
 Full name, phone number, and address are optional. Set or edit them with the “Personal details” button or `/profile`; the full name appears in invitations and is the default invoice issuer name, while phone and address are invoice defaults. Explicit issuer details take precedence, and phone/address are never shown in invitations.
+
+### Docker Compose deployment
+
+1. Copy `.env.example` to `.env` and set `BOT_TOKEN`, a random `WEBHOOK_SECRET`, `WEBHOOK_URL`, and optionally `WEBAPP_URL`.
+2. Point a public HTTPS reverse proxy at port `8080` on this server. `WEBHOOK_URL` must resolve externally to the app's `index.php`; Telegram does not accept plain HTTP or an invalid TLS certificate.
+3. Start the stack:
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+   The web service runs migrations, `webhook-setup` registers the webhook and bot commands after the app is healthy, and `remind` runs `bin/remind.php` hourly. SQLite and `storage/` persist in a named volume. `docker compose down` keeps the data; `docker compose down -v` deletes it.
+
+   To register the webhook again or refresh the bot menu, run `docker compose run --rm webhook-setup`. View logs with `docker compose logs -f app webhook-setup remind`. Set `APP_PORT` in `.env` to change the port used by the reverse proxy.
 
 To run without HTTPS or in a local environment:
 
