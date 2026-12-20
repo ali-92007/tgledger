@@ -130,7 +130,9 @@ async function submit() {
         <button type="button" :class="{ on: accountScope === 'personal' }" @click="accountScope = 'personal'">حساب من</button>
         <button type="button" :class="{ on: accountScope === 'family' }" @click="accountScope = 'family'">حساب خانوادگی</button>
       </div>
-      <p class="muted" style="margin-top: 6px; font-size: 13px">وام‌ها و چک‌های خانوادگی مثل حساب پدر در بخش جداگانه و خارج از گزارش‌های مالی خودت می‌مانند.</p>
+      <p class="muted" style="margin-top: 6px; font-size: 13px">
+        {{ isEdit && person ? 'با تغییر حوزه، حساب طرف‌حساب و وام‌های مرتبطش هم به همان بخش منتقل می‌شوند.' : 'وام‌ها و چک‌های خانوادگی مثل حساب پدر در بخش جداگانه و خارج از گزارش‌های مالی خودت می‌مانند.' }}
+      </p>
 
       <div class="seg" role="group" aria-label="نوع">
         <button v-for="k in kinds" :key="k.v" type="button" :class="{ on: kind === k.v }" @click="setKind(k.v)">{{ k.t }}</button>

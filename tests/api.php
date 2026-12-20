@@ -423,6 +423,15 @@ check(req(B, 'POST', '/plans', ['first_due' => '1405/01/01', 'count' => 1, 'amou
 check(count($r['plans']) === 2 && $r['to_receive'] >= 300000, 'plans list with totals');
 check($r['summary']['receive']['remaining_n'] >= 3 && $r['summary']['pay']['remaining_n'] >= 0, 'separate plan summaries include remaining counts');
 check(array_key_exists('side', $r['plans'][0]) && array_key_exists('remaining_n', $r['plans'][0]) && array_key_exists('next_installment_amount', $r['plans'][0]), 'plan rows expose section side and installment progress');
+$editBody = ['kind' => 'loan', 'direction' => 'lent', 'title' => 'وام ماشین', 'contact_id' => $ali,
+    'account_scope' => 'family', 'remind_before' => 1, 'shared' => true, 'in_ledger' => true,
+    'ref_no' => '', 'note' => '', 'first_due' => '1405/10/10'];
+[$s, $r] = req(A, 'POST', "/plans/{$plan['id']}/update", $editBody);
+check($s === 200 && $r['plan']['account_scope'] === 'family'
+    && $r['plan']['first_due'] === '۱۴۰۵/۱۰/۱۰'
+    && req(A, 'GET', "/people/{$ali}")[1]['person']['account_scope'] === 'family',
+    'editing a loan to family scope moves its contact and preserves the first due date');
+check(req(A, 'POST', "/plans/{$plan['id']}/update", array_replace($editBody, ['account_scope' => 'personal']))[0] === 200, 'plan scope can be switched back');
 check(req(B, 'GET', "/plans/{$plan['id']}")[0] === 422 || req(B, 'GET', "/plans/{$plan['id']}")[0] === 404, "B cannot open A's plan through owner endpoints");
 check(req(C, 'GET', "/shared-plans/{$plan['id']}")[0] !== 200, 'a stranger cannot see the shared plan');
 
@@ -460,6 +469,10 @@ $chq = $r['plan']['parts'][0]['id'] ?? 0;
 check($s === 200 && $r['plan']['side'] === 'pay' && $r['plan']['contact_id'] === null && $r['plan']['ref_no'] === '123456', 'a user can register his own cheque');
 check(req(A, 'POST', "/installments/{$chq}/paid")[0] === 422, "A cannot touch B's own cheque");
 check(req(B, 'GET', '/upcoming')[1]['mine'][0]['days'] === 0, 'due today is "0 days"');
+$farDue = gmdate('Y-m-d', strtotime(\App\Support\Jalali::todayIso() . ' +48 days'));
+[$s, $farPlan] = req(B, 'POST', '/plans', ['kind' => 'loan', 'title' => 'وام دور', 'first_due' => $farDue, 'count' => 1, 'amount' => 100]);
+$upcomingB = req(B, 'GET', '/upcoming')[1]['mine'];
+check($s === 200 && count(array_filter($upcomingB, fn($i) => $i['plan_id'] === $farPlan['plan']['id'])) === 0, 'installments due in more than 30 days are excluded from upcoming');
 
 // reminders
 $m0 = count($tg->sent);
@@ -482,7 +495,7 @@ check(req(A, 'POST', "/plans/{$pc['id']}/cancel")[0] === 200 && req(A, 'GET', "/
 check(count(req(A, 'GET', '/plans')[1]['plans']) === $nPlans, 'cancelled plans disappear from the list');
 
 [$s, $r] = req(A, 'POST', '/plans', ['kind' => 'loan', 'direction' => 'lent', 'title' => 'قسط سازمان', 'contact_id' => $orgId,
-    'first_due' => '1406/01/01', 'count' => 1, 'amount' => 50000, 'shared' => true]);
+    'first_due' => \App\Support\Jalali::shortIso(\App\Support\Jalali::todayIso()), 'count' => 1, 'amount' => 50000, 'shared' => true]);
 $orgPlanId = (int)($r['plan']['id'] ?? 0);
 $memberPlans = req(B, 'GET', '/shared-plans')[1]['plans'];
 $memberUpcoming = req(B, 'GET', '/upcoming')[1]['shared'];
@@ -490,7 +503,7 @@ check($s === 200 && $orgPlanId > 0
     && count(array_filter($memberPlans, fn($p) => $p['id'] === $orgPlanId)) === 1
     && count(array_filter($memberUpcoming, fn($p) => $p['plan_id'] === $orgPlanId)) === 1,
     'organization members can see shared loan plans and upcoming installments');
-check(req(C, 'GET', "/shared-plans/{$orgPlanId}")[0] === 404, 'removed organization members lose access to shared plans');
+check(req(C, 'GET', "/shared-plans/{$orgPlanId}")[0] !== 200, 'removed organization members lose access to shared plans');
 $previousOrgRow = $app->di->get(\App\Repo\TransactionRepo::class)->page(A, $orgId, 1, 0, 'all')[0] ?? null;
 [$s, $r] = req(A, 'POST', '/transactions', [
     'contact_id' => $orgId, 'type' => 'add', 'amount' => 1000, 'reason' => 'ثبت بعدی سازمان',

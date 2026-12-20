@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Repo;
 
 use App\Core\Database;
+use App\Support\Jalali;
 
 /** Installment plans (loan / cheque / debt) and their parts. Owner queries are always scoped by user_id. */
 final class PlanRepo
@@ -168,6 +169,14 @@ final class PlanRepo
         }
     }
 
+    public function setScopeForContact(int $userId, int $contactId, string $accountScope): void
+    {
+        $this->db->exec(
+            'UPDATE plans SET account_scope = ? WHERE user_id = ? AND contact_id = ? AND cancelled_at IS NULL',
+            [$accountScope, $userId, $contactId]
+        );
+    }
+
     public function cancel(int $userId, int $planId): bool
     {
         return $this->db->exec('UPDATE plans SET cancelled_at = ? WHERE id = ? AND user_id = ? AND cancelled_at IS NULL', [time(), $planId, $userId]) > 0;
@@ -211,12 +220,13 @@ final class PlanRepo
     public function upcoming(int $userId, int $limit = 10): array
     {
         $limit = max(1, $limit);
+        $latestDue = gmdate('Y-m-d', strtotime(Jalali::todayIso() . ' +30 days'));
         return $this->db->all(
             "SELECT i.*, p.kind, p.direction, p.title, p.n_parts, p.contact_id, p.account_scope, c.name AS contact_name
                FROM installments i JOIN plans p ON p.id = i.plan_id LEFT JOIN contacts c ON c.id = p.contact_id
-              WHERE p.user_id = ? AND p.cancelled_at IS NULL AND i.status <> 'paid'
+              WHERE p.user_id = ? AND p.cancelled_at IS NULL AND i.status <> 'paid' AND i.due_date <= ?
               ORDER BY i.due_date, i.id LIMIT {$limit}",
-            [$userId]
+            [$userId, $latestDue]
         );
     }
 
@@ -224,14 +234,15 @@ final class PlanRepo
     public function upcomingShared(int $friendId, int $limit = 10): array
     {
         $limit = max(1, $limit);
+        $latestDue = gmdate('Y-m-d', strtotime(Jalali::todayIso() . ' +30 days'));
         return $this->db->all(
             "SELECT i.*, p.kind, p.direction, p.title, p.n_parts, p.contact_id, p.account_scope, p.user_id AS owner_id
                FROM installments i JOIN plans p ON p.id = i.plan_id JOIN contacts c ON c.id = p.contact_id
               WHERE (c.linked_user_id = ? OR EXISTS (
                     SELECT 1 FROM organization_members om WHERE om.contact_id = c.id AND om.user_id = ?
-                )) AND c.archived_at IS NULL AND p.shared = 1 AND p.cancelled_at IS NULL AND i.status <> 'paid'
+                )) AND c.archived_at IS NULL AND p.shared = 1 AND p.cancelled_at IS NULL AND i.status <> 'paid' AND i.due_date <= ?
               ORDER BY i.due_date, i.id LIMIT {$limit}",
-            [$friendId, $friendId]
+            [$friendId, $friendId, $latestDue]
         );
     }
 

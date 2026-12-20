@@ -79,6 +79,7 @@ final class InstallmentsApi
             'remind_before' => (int)$p['remind_before'],
             'ref_no' => $p['ref_no'] !== null ? (string)$p['ref_no'] : null,
             'note' => $p['note'] !== null ? (string)$p['note'] : null,
+            'first_due' => !empty($p['first_due']) ? Jalali::shortIso((string)$p['first_due']) : '',
             'next_due' => null,
         ];
         if (!empty($p['next_due'])) {

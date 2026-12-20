@@ -297,8 +297,9 @@ final class PlanService
             if (!in_array($accountScope, ['personal', 'family'], true)) {
                 throw new UserError('حوزه حساب نامعتبر است.');
             }
-            if ($contact !== null && (string)$contact['account_scope'] !== $accountScope) {
-                throw new UserError('حوزه وام با حوزه حساب طرف حساب یکی نیست.');
+            if ($contact !== null && (string)$contact['account_scope'] !== $accountScope
+                && $contactId !== (int)($plan['contact_id'] ?? 0)) {
+                throw new UserError('برای تغییر حوزه، ابتدا حوزه حساب طرف‌حساب را از کارت خودش تغییر بده.');
             }
             $remind = (int)($in['remind_before'] ?? $plan['remind_before']);
             if ($remind < 0 || $remind > 30) {
@@ -333,6 +334,11 @@ final class PlanService
                         'plan', null, $ownerId, 'plan', $planId
                     );
                 }
+            }
+
+            if ($contact !== null && (string)$contact['account_scope'] !== $accountScope) {
+                $this->contacts->setAccountScope($ownerId, $contactId, $accountScope);
+                $this->plans->setScopeForContact($ownerId, $contactId, $accountScope);
             }
 
             $this->plans->updatePlan($ownerId, $planId, [
