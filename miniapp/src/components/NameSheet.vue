@@ -10,6 +10,7 @@ const emit = defineEmits(['close', 'saved'])
 
 const name = ref(props.person?.name ?? '')
 const contactType = ref(props.person?.contact_type ?? 'person')
+const accountScope = ref(props.person?.account_scope ?? 'personal')
 const phone = ref(props.person?.phone ?? '')
 const address = ref(props.person?.address ?? '')
 const logoData = ref(props.person?.logo_data ?? '')
@@ -25,11 +26,13 @@ async function submit() {
     const res = props.person
       ? await api.post(`/people/${props.person.id}/update`, {
           name: name.value,
+          account_scope: accountScope.value,
           ...(contactType.value === 'organization' ? { phone: phone.value, address: address.value, logo_data: logoData.value } : {}),
         })
       : await api.post('/people', {
           name: name.value,
           contact_type: contactType.value,
+          account_scope: accountScope.value,
           ...(contactType.value === 'organization' ? { phone: phone.value, address: address.value, logo_data: logoData.value } : {}),
         })
     haptic.ok()
@@ -49,6 +52,14 @@ onMounted(() => nextTick(() => el.value?.focus()))
     <form @submit.prevent="submit">
       <label class="label" for="nm">اسم</label>
       <input id="nm" ref="el" v-model="name" class="field" maxlength="40" autocomplete="off" placeholder="مثلاً علی رضایی" />
+      <label class="label">حوزه حساب</label>
+      <div class="seg" role="group" aria-label="حوزه حساب">
+        <button type="button" :class="{ on: accountScope === 'personal' }" @click="accountScope = 'personal'">حساب من</button>
+        <button type="button" :class="{ on: accountScope === 'family' }" @click="accountScope = 'family'">حساب خانوادگی</button>
+      </div>
+      <p class="muted" style="margin-top: 8px; font-size: 13px">
+        حساب‌های خانوادگی مثل حساب پدر جدا از گزارش مالی خودت باقی می‌مانند؛ با همین حساب می‌توانی پرداخت‌ها را تایید کنی.
+      </p>
       <template v-if="!person">
         <label class="label">نوع</label>
         <div class="seg" role="group" aria-label="نوع مخاطب">

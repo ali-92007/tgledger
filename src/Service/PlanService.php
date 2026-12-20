@@ -60,6 +60,13 @@ final class PlanService
         if ($contactId !== null) {
             $contact = $this->contacts->find($userId, $contactId) ?? throw new UserError('این شخص پیدا نشد.');
         }
+        $accountScope = (string)($in['account_scope'] ?? ($contact['account_scope'] ?? 'personal'));
+        if (!in_array($accountScope, ['personal', 'family'], true)) {
+            throw new UserError('حوزه حساب نامعتبر است.');
+        }
+        if ($contact !== null && (string)$contact['account_scope'] !== $accountScope) {
+            throw new UserError('حوزه وام یا چک با حوزه حساب طرف حساب یکی نیست.');
+        }
         $parts = $this->parts($in);
         $total = array_sum(array_column($parts, 'amount'));
         if ($total > LedgerService::MAX_AMOUNT) {
@@ -72,11 +79,11 @@ final class PlanService
         $refNo = isset($in['ref_no']) ? Text::clip(Text::squash((string)$in['ref_no']), 100) : '';
         $note = isset($in['note']) ? Text::clip(Text::squash((string)$in['note']), 300) : '';
 
-        return $this->db->transaction(function () use ($userId, $kind, $direction, $title, $contact, $contactId, $parts, $total, $remind, $refNo, $note, $in): array {
+        return $this->db->transaction(function () use ($userId, $kind, $direction, $title, $contact, $contactId, $accountScope, $parts, $total, $remind, $refNo, $note, $in): array {
             $inLedger = $contact !== null && (bool)($in['in_ledger'] ?? true);
             $planId = $this->plans->insertPlan([
                 'user_id' => $userId, 'contact_id' => $contactId, 'kind' => $kind, 'direction' => $direction, 'title' => $title,
-                'total' => $total, 'n_parts' => count($parts), 'remind_before' => $remind,
+                'account_scope' => $accountScope, 'total' => $total, 'n_parts' => count($parts), 'remind_before' => $remind,
                 'shared' => $contact !== null && (bool)($in['shared'] ?? true), 'in_ledger' => $inLedger,
                 'ref_no' => $refNo !== '' ? $refNo : null, 'note' => $note !== '' ? $note : null,
             ]);

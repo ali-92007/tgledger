@@ -53,6 +53,7 @@ final class InstallmentsApi
             'kind' => (string)$p['kind'],
             'kind_label' => PlanView::kind((string)$p['kind']),
             'direction' => (string)$p['direction'],
+            'account_scope' => (string)($p['account_scope'] ?? 'personal'),
             // what this viewer does with the money: receive or pay
             'side' => $asFriend
                 ? ($p['direction'] === 'lent' ? 'pay' : 'receive')
@@ -130,6 +131,10 @@ final class InstallmentsApi
     public function plans(ApiContext $c): array
     {
         $rows = $this->svc()->listFor($c->userId());
+        $scope = $c->str('scope');
+        if (in_array($scope, ['personal', 'family'], true)) {
+            $rows = array_values(array_filter($rows, static fn($p) => (string)($p['account_scope'] ?? 'personal') === $scope));
+        }
         $recv = $pay = 0;
         $summary = [
             'receive' => ['remaining' => 0, 'paid' => 0, 'total' => 0, 'remaining_n' => 0, 'paid_n' => 0, 'active_count' => 0, 'next_installment_amount' => 0],
@@ -163,6 +168,7 @@ final class InstallmentsApi
             'kind' => $c->str('kind', 'loan'), 'direction' => $c->str('direction', 'lent'), 'title' => $c->str('title'),
             'contact_id' => $c->int('contact_id', 0, 0), 'first_due' => $c->str('first_due'), 'count' => $c->int('count', 1, 0, 1000),
             'remind_before' => $c->int('remind_before', 1, -1, 1000),
+            'account_scope' => $c->str('account_scope', 'personal'),
             'shared' => (bool)($c->body['shared'] ?? true), 'in_ledger' => (bool)($c->body['in_ledger'] ?? true),
             'ref_no' => $c->str('ref_no'), 'note' => $c->str('note'),
         ];
@@ -192,10 +198,18 @@ final class InstallmentsApi
 
     public function upcoming(ApiContext $c): array
     {
+        $scope = $c->str('scope');
+        $mine = $this->repo()->upcoming($c->userId(), 20);
+        $shared = $this->repo()->upcomingShared($c->userId(), 20);
+        if (in_array($scope, ['personal', 'family'], true)) {
+            $mine = array_values(array_filter($mine, static fn($i) => (string)($i['account_scope'] ?? 'personal') === $scope));
+            $shared = array_values(array_filter($shared, static fn($i) => (string)($i['account_scope'] ?? 'personal') === $scope));
+        }
         $fmt = function (array $i, bool $friend): array {
             return [
                 'id' => (int)$i['id'], 'plan_id' => (int)$i['plan_id'], 'seq' => (int)$i['seq'], 'n_parts' => (int)$i['n_parts'],
                 'title' => (string)$i['title'], 'kind_label' => PlanView::kind((string)$i['kind']),
+                'account_scope' => (string)($i['account_scope'] ?? 'personal'),
                 'contact_name' => $i['contact_name'] ?? null,
                 'side' => ($i['direction'] === 'lent') !== $friend ? 'receive' : 'pay',
                 'amount' => (int)$i['amount'], 'status' => (string)$i['status'],
@@ -205,8 +219,8 @@ final class InstallmentsApi
             ];
         };
         return [
-            'mine' => array_map(fn($i) => $fmt($i, false), $this->repo()->upcoming($c->userId(), 20)),
-            'shared' => array_map(fn($i) => $fmt($i, true), $this->repo()->upcomingShared($c->userId(), 20)),
+            'mine' => array_map(fn($i) => $fmt($i, false), $mine),
+            'shared' => array_map(fn($i) => $fmt($i, true), $shared),
         ];
     }
 
@@ -238,7 +252,12 @@ final class InstallmentsApi
 
     public function sharedPlans(ApiContext $c): array
     {
-        $plans = array_map(fn($p) => $this->plan($p, true), $this->svc()->sharedWith($c->userId()));
+        $rows = $this->svc()->sharedWith($c->userId());
+        $scope = $c->str('scope');
+        if (in_array($scope, ['personal', 'family'], true)) {
+            $rows = array_values(array_filter($rows, static fn($p) => (string)($p['account_scope'] ?? 'personal') === $scope));
+        }
+        $plans = array_map(fn($p) => $this->plan($p, true), $rows);
         $summary = [
             'receive' => ['remaining' => 0, 'paid' => 0, 'total' => 0, 'remaining_n' => 0, 'paid_n' => 0, 'active_count' => 0, 'next_installment_amount' => 0],
             'pay' => ['remaining' => 0, 'paid' => 0, 'total' => 0, 'remaining_n' => 0, 'paid_n' => 0, 'active_count' => 0, 'next_installment_amount' => 0],

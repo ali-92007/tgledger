@@ -375,6 +375,17 @@ ALTER TABLE users ADD COLUMN profile_name VARCHAR(100) NULL;
 ALTER TABLE users ADD COLUMN profile_phone VARCHAR(50) NULL;
 ALTER TABLE users ADD COLUMN profile_address TEXT NULL;
 SQL],
+            'core_011_account_scopes' => ['sqlite' => <<<'SQL'
+ALTER TABLE contacts ADD COLUMN account_scope TEXT NOT NULL DEFAULT 'personal';
+ALTER TABLE plans ADD COLUMN account_scope TEXT NOT NULL DEFAULT 'personal';
+CREATE INDEX ix_contacts_scope ON contacts(user_id, account_scope);
+CREATE INDEX ix_plans_scope ON plans(user_id, account_scope);
+SQL, 'mysql' => <<<'SQL'
+ALTER TABLE contacts ADD COLUMN account_scope VARCHAR(16) NOT NULL DEFAULT 'personal';
+ALTER TABLE plans ADD COLUMN account_scope VARCHAR(16) NOT NULL DEFAULT 'personal';
+CREATE INDEX ix_contacts_scope ON contacts(user_id, account_scope);
+CREATE INDEX ix_plans_scope ON plans(user_id, account_scope);
+SQL],
         ];
     }
 

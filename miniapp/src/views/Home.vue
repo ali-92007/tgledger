@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import EntrySheet from '../components/EntrySheet.vue'
@@ -22,14 +22,18 @@ const sharedPlans = ref(null)
 const upcoming = ref({ mine: [], shared: [] })
 const accounts = ref(null)
 const transactions = ref([])
+const accountScope = ref('personal')
 
 const people = computed(() => store.people || [])
 const filteredPeople = computed(() => {
   const query = q.value.trim()
-  return query ? people.value.filter((p) => p.name.includes(query)) : people.value
+  return people.value
+    .filter((p) => (p.account_scope || 'personal') === accountScope.value)
+    .filter((p) => !query || p.name.includes(query))
 })
 const priorityBalances = computed(() =>
   people.value
+    .filter((person) => (person.account_scope || 'personal') === 'personal')
     .filter((person) => balanceSide.value === 'receive' ? Number(person.balance) > 0 : Number(person.balance) < 0)
     .sort((a, b) => Math.abs(Number(b.balance)) - Math.abs(Number(a.balance)))
     .slice(0, 3),
@@ -72,11 +76,11 @@ async function load() {
   loading.value = true
   try {
     const [planData, sharedPlanData, dueData, sharedData, txData] = await Promise.all([
-      api.get('/plans'),
-      api.get('/shared-plans'),
-      api.get('/upcoming'),
+      api.get('/plans', { scope: accountScope.value }),
+      api.get('/shared-plans', { scope: accountScope.value }),
+      api.get('/upcoming', { scope: accountScope.value }),
       api.get('/shared'),
-      api.get('/transactions', { per: 5 }),
+      api.get('/transactions', { per: 5, account_scope: accountScope.value }),
     ])
     plans.value = planData
     sharedPlans.value = sharedPlanData
@@ -94,6 +98,7 @@ async function load() {
 onMounted(async () => {
   await Promise.all([refreshAll().catch((e) => { error.value = e.message }), load()])
 })
+watch(accountScope, load)
 
 function openEntry() {
   if (!people.value.length) sheet.value = 'person'
@@ -270,6 +275,10 @@ function issuerProfileSaved() {
       <div class="section-heading">
         <h2>افراد و سازمان‌ها</h2>
         <button class="text-link" @click="sheet = 'person'">افزودن</button>
+      </div>
+      <div class="balance-filters" role="tablist" aria-label="حوزه حساب‌ها">
+        <button type="button" class="balance-filter" :class="{ active: accountScope === 'personal' }" :aria-selected="accountScope === 'personal'" @click="accountScope = 'personal'">حساب‌های من</button>
+        <button type="button" class="balance-filter" :class="{ active: accountScope === 'family' }" :aria-selected="accountScope === 'family'" @click="accountScope = 'family'">حساب‌های خانوادگی</button>
       </div>
       <div v-if="people.length > 6" class="search">
         <input v-model="q" type="search" placeholder="جستجوی اسم" aria-label="جستجوی اسم" />
@@ -495,6 +504,11 @@ function issuerProfileSaved() {
   border-color: var(--credit);
   background: var(--credit-soft);
   color: var(--credit);
+}
+.balance-filter.active {
+  border-color: var(--accent);
+  background: var(--surface);
+  color: var(--accent);
 }
 .balance-filter.active.pay {
   border-color: var(--debt);

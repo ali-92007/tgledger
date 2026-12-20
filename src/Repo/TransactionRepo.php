@@ -96,11 +96,19 @@ final class TransactionRepo
         return $this->db->exec('UPDATE transactions SET voided_at = ? WHERE id = ? AND voided_at IS NULL', [time(), $id]) > 0;
     }
 
-    public function count(int $userId, ?int $contactId, int|string|null $scope = null): int
+    public function count(int $userId, ?int $contactId, int|string|null $scope = null, ?string $accountScope = null): int
     {
         [$sq, $sp] = self::scope($scope, 'transactions');
+        $accountSql = '';
+        if ($accountScope !== null) {
+            if (!in_array($accountScope, ['personal', 'family'], true)) {
+                throw new \App\Support\UserError('حوزه حساب نامعتبر است.');
+            }
+            $accountSql = ' AND EXISTS (SELECT 1 FROM contacts ac WHERE ac.id = transactions.contact_id AND ac.account_scope = ?)';
+            $sp[] = $accountScope;
+        }
         return (int)$this->db->val(
-            'SELECT COUNT(*) FROM transactions WHERE user_id = ? AND voided_at IS NULL' . ($contactId ? ' AND contact_id = ?' : '') . $sq,
+            'SELECT COUNT(*) FROM transactions WHERE user_id = ? AND voided_at IS NULL' . ($contactId ? ' AND contact_id = ?' : '') . $sq . $accountSql,
             array_merge($contactId ? [$userId, $contactId] : [$userId], $sp)
         );
     }
@@ -115,17 +123,25 @@ final class TransactionRepo
     }
 
     /** Newest first, with the running balance per contact. @return list<array<string,mixed>> */
-    public function page(int $userId, ?int $contactId, int $limit, int $offset, int|string|null $scope = null): array
+    public function page(int $userId, ?int $contactId, int $limit, int $offset, int|string|null $scope = null, ?string $accountScope = null): array
     {
         $limit = max(1, $limit);
         $offset = max(0, $offset);
         [$sq, $sp] = self::scope($scope);
+        $accountSql = '';
+        if ($accountScope !== null) {
+            if (!in_array($accountScope, ['personal', 'family'], true)) {
+                throw new \App\Support\UserError('حوزه حساب نامعتبر است.');
+            }
+            $accountSql = ' AND c.account_scope = ?';
+            $sp[] = $accountScope;
+        }
         return $this->db->all(
             "SELECT * FROM (
                 SELECT t.id, t.type, t.delta, t.reason, t.source, t.created_at, t.contact_id, c.name AS contact_name,
                        SUM(t.delta) OVER (PARTITION BY t.contact_id ORDER BY t.id) AS running
                   FROM transactions t JOIN contacts c ON c.id = t.contact_id
-                 WHERE t.user_id = ? AND t.voided_at IS NULL" . ($contactId ? ' AND t.contact_id = ?' : '') . $sq . "
+                 WHERE t.user_id = ? AND t.voided_at IS NULL" . ($contactId ? ' AND t.contact_id = ?' : '') . $sq . $accountSql . "
              ) AS q ORDER BY id DESC LIMIT {$limit} OFFSET {$offset}",
             array_merge($contactId ? [$userId, $contactId] : [$userId], $sp)
         );

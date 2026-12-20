@@ -16,10 +16,11 @@ final class PlanRepo
     public function insertPlan(array $d): int
     {
         return $this->db->insert(
-            'INSERT INTO plans (user_id, contact_id, kind, direction, title, total, n_parts, remind_before, shared, in_ledger, ref_no, note, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            [$d['user_id'], $d['contact_id'], $d['kind'], $d['direction'], $d['title'], $d['total'], $d['n_parts'],
-                $d['remind_before'], (int)$d['shared'], (int)$d['in_ledger'], $d['ref_no'], $d['note'], time()]
+            'INSERT INTO plans (user_id, contact_id, kind, direction, title, account_scope, total, n_parts, remind_before, shared, in_ledger, ref_no, note, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [$d['user_id'], $d['contact_id'], $d['kind'], $d['direction'], $d['title'], $d['account_scope'],
+                $d['total'], $d['n_parts'], $d['remind_before'], (int)$d['shared'], (int)$d['in_ledger'],
+                $d['ref_no'], $d['note'], time()]
         );
     }
 
@@ -186,7 +187,7 @@ final class PlanRepo
     {
         $limit = max(1, $limit);
         return $this->db->all(
-            "SELECT i.*, p.kind, p.direction, p.title, p.n_parts, p.contact_id, c.name AS contact_name
+            "SELECT i.*, p.kind, p.direction, p.title, p.n_parts, p.contact_id, p.account_scope, c.name AS contact_name
                FROM installments i JOIN plans p ON p.id = i.plan_id LEFT JOIN contacts c ON c.id = p.contact_id
               WHERE p.user_id = ? AND p.cancelled_at IS NULL AND i.status <> 'paid'
               ORDER BY i.due_date, i.id LIMIT {$limit}",
@@ -199,7 +200,7 @@ final class PlanRepo
     {
         $limit = max(1, $limit);
         return $this->db->all(
-            "SELECT i.*, p.kind, p.direction, p.title, p.n_parts, p.contact_id, p.user_id AS owner_id
+            "SELECT i.*, p.kind, p.direction, p.title, p.n_parts, p.contact_id, p.account_scope, p.user_id AS owner_id
                FROM installments i JOIN plans p ON p.id = i.plan_id JOIN contacts c ON c.id = p.contact_id
               WHERE (c.linked_user_id = ? OR EXISTS (
                     SELECT 1 FROM organization_members om WHERE om.contact_id = c.id AND om.user_id = ?

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import Sheet from './Sheet.vue'
 import { api } from '../api'
 import { fmt, num, parseNumber, jalaliTodayText, toLatin } from '../format'
@@ -17,6 +17,9 @@ const kinds = [
 const kind = ref('loan')
 const direction = ref('lent')
 const contactId = ref(props.personId || 0)
+const accountScope = ref(props.personId
+  ? (props.people.find((p) => p.id === Number(props.personId))?.account_scope || 'personal')
+  : 'personal')
 const title = ref('')
 const amountMode = ref('each') // each | total
 const amountText = ref('')
@@ -36,6 +39,9 @@ const units = [
   { v: 1e6, label: 'میلیون' },
 ]
 const person = computed(() => props.people.find((p) => p.id === Number(contactId.value)) || null)
+watch(person, (p) => {
+  if (p?.account_scope) accountScope.value = p.account_scope
+})
 const isCheque = computed(() => kind.value === 'cheque')
 const n = computed(() => (isCheque.value ? 1 : Math.max(1, Math.min(120, Number(count.value) || 1))))
 const amount = computed(() => {
@@ -66,6 +72,7 @@ async function submit() {
       shared: shared.value,
       in_ledger: inLedger.value,
       remind_before: Number(remind.value),
+      account_scope: accountScope.value,
       ref_no: refNo.value.trim(),
     }
     if (amountMode.value === 'each' || isCheque.value) body.amount = amount.value
@@ -85,6 +92,13 @@ async function submit() {
 <template>
   <Sheet title="قسط / وام / چک جدید" @close="emit('close')">
     <form @submit.prevent="submit">
+      <label class="label">حوزه حساب</label>
+      <div class="seg" role="group" aria-label="حوزه حساب وام یا چک">
+        <button type="button" :class="{ on: accountScope === 'personal' }" @click="accountScope = 'personal'">حساب من</button>
+        <button type="button" :class="{ on: accountScope === 'family' }" @click="accountScope = 'family'">حساب خانوادگی</button>
+      </div>
+      <p class="muted" style="margin-top: 6px; font-size: 13px">وام‌ها و چک‌های خانوادگی مثل حساب پدر در بخش جداگانه و خارج از گزارش‌های مالی خودت می‌مانند.</p>
+
       <div class="seg" role="group" aria-label="نوع">
         <button v-for="k in kinds" :key="k.v" type="button" :class="{ on: kind === k.v }" @click="setKind(k.v)">{{ k.t }}</button>
       </div>
