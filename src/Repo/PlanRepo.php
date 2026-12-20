@@ -40,7 +40,9 @@ final class PlanRepo
                 (SELECT COUNT(*) FROM installments i WHERE i.plan_id = p.id AND i.status <> \'paid\') AS remaining_n,
                 (SELECT COALESCE(SUM(i.amount), 0) FROM installments i WHERE i.plan_id = p.id AND i.status <> \'paid\') AS remaining_sum,
                 (SELECT MIN(i.due_date) FROM installments i WHERE i.plan_id = p.id AND i.status <> \'paid\') AS next_due,
-                (SELECT i.amount FROM installments i WHERE i.plan_id = p.id AND i.status <> \'paid\' ORDER BY i.due_date, i.seq LIMIT 1) AS next_installment_amount
+                (SELECT i.amount FROM installments i WHERE i.plan_id = p.id AND i.status <> \'paid\' ORDER BY i.due_date, i.seq LIMIT 1) AS next_installment_amount,
+                (SELECT i.id FROM installments i WHERE i.plan_id = p.id AND i.status <> \'paid\' ORDER BY i.due_date, i.seq LIMIT 1) AS next_part_id,
+                (SELECT MIN(i.due_date) FROM installments i WHERE i.plan_id = p.id) AS first_due
            FROM plans p LEFT JOIN contacts c ON c.id = p.contact_id';
 
     /** @return array<string,mixed>|null */
@@ -141,6 +143,29 @@ final class PlanRepo
     public function setClosed(int $planId, ?int $at): void
     {
         $this->db->exec('UPDATE plans SET closed_at = ? WHERE id = ?', [$at, $planId]);
+    }
+
+    public function updatePlan(int $userId, int $planId, array $d): void
+    {
+        $this->db->exec(
+            'UPDATE plans SET kind = ?, direction = ?, title = ?, contact_id = ?, account_scope = ?, remind_before = ?,
+             shared = ?, in_ledger = ?, ref_no = ?, note = ?
+             WHERE id = ? AND user_id = ? AND cancelled_at IS NULL',
+            [$d['kind'], $d['direction'], $d['title'], $d['contact_id'], $d['account_scope'], $d['remind_before'],
+             (int)$d['shared'], (int)$d['in_ledger'], $d['ref_no'], $d['note'], $planId, $userId]
+        );
+    }
+
+    public function updateUnpaidDueDates(int $planId, string $firstDue): void
+    {
+        $parts = $this->parts($planId);
+        foreach ($parts as $part) {
+            if ($part['status'] === 'paid') {
+                continue;
+            }
+            $due = \App\Support\Jalali::addMonthsIso($firstDue, (int)$part['seq'] - 1);
+            $this->db->exec('UPDATE installments SET due_date = ? WHERE id = ?', [$due, $part['id']]);
+        }
     }
 
     public function cancel(int $userId, int $planId): bool

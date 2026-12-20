@@ -26,6 +26,7 @@ final class InstallmentsApi
         $r->get('/plans', [$this, 'plans']);
         $r->post('/plans', [$this, 'create']);
         $r->get('/plans/{id}', [$this, 'detail']);
+        $r->post('/plans/{id}/update', [$this, 'update']);
         $r->post('/plans/{id}/cancel', [$this, 'cancel']);
         $r->get('/upcoming', [$this, 'upcoming']);
 
@@ -69,6 +70,7 @@ final class InstallmentsApi
             'paid_n' => (int)($p['paid_n'] ?? 0),
             'remaining_n' => (int)($p['remaining_n'] ?? max(0, (int)$p['n_parts'] - (int)($p['paid_n'] ?? 0))),
             'next_installment_amount' => (int)($p['next_installment_amount'] ?? 0),
+            'next_part_id' => $p['next_part_id'] !== null ? (int)$p['next_part_id'] : null,
             'remaining_sum' => (int)($p['remaining_sum'] ?? ($total - $paid)),
             'closed' => $p['closed_at'] !== null,
             'shared' => (bool)$p['shared'],
@@ -188,6 +190,24 @@ final class InstallmentsApi
     public function detail(ApiContext $c): array
     {
         return $this->full($this->svc()->detail($c->userId(), $c->id()), false);
+    }
+
+    public function update(ApiContext $c): array
+    {
+        $in = [
+            'kind' => $c->str('kind'),
+            'direction' => $c->str('direction'),
+            'title' => $c->str('title'),
+            'contact_id' => $c->int('contact_id', 0, 0),
+            'remind_before' => $c->int('remind_before', 1, -1, 1000),
+            'shared' => (bool)($c->body['shared'] ?? true),
+            'in_ledger' => (bool)($c->body['in_ledger'] ?? true),
+            'account_scope' => $c->str('account_scope', 'personal'),
+            'first_due' => $c->str('first_due'),
+            'ref_no' => $c->str('ref_no'),
+            'note' => $c->str('note'),
+        ];
+        return $this->full($this->svc()->update($c->userId(), $c->id(), $in), false);
     }
 
     public function cancel(ApiContext $c): array

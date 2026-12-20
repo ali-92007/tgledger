@@ -21,6 +21,8 @@ const accountScope = ref('personal')
 const error = ref('')
 const sheet = ref(false)
 const busy = ref(0)
+const expandedId = ref(null)
+const editPlan = ref(null)
 let loadSequence = 0
 
 async function load() {
@@ -94,6 +96,41 @@ async function created(plan) {
   toast('ثبت شد')
   await load()
   router.push(`/plans/${plan.id}`)
+}
+
+function togglePlan(p) {
+  const key = `${p.friend ? 'shared-' : 'mine-'}${p.id}`
+  expandedId.value = expandedId.value === key ? null : key
+}
+
+function planKey(p) {
+  return `${p.friend ? 'shared-' : 'mine-'}${p.id}`
+}
+
+async function quickPay(p) {
+  if (!p.next_part_id) return
+  busy.value = p.next_part_id
+  try {
+    await api.post(`/installments/${p.next_part_id}/${p.friend ? 'claim' : 'paid'}`)
+    toast(p.friend ? 'برای تایید ارسال شد' : 'قسط پرداخت شد')
+    await load()
+  } catch (e) {
+    toast(e.message, 'err')
+  } finally {
+    busy.value = 0
+  }
+}
+
+function openEdit(p) {
+  if (p.friend) return
+  editPlan.value = p
+}
+
+async function planEdited(plan) {
+  editPlan.value = null
+  toast('ویرایش شد')
+  await load()
+  expandedId.value = planKey(plan)
 }
 </script>
 
@@ -172,24 +209,42 @@ async function created(plan) {
       این بخش فقط وام‌ها و اقساط {{ activeSection === 'receive' ? 'داده‌شده به دیگران' : 'متعلقه به خودت' }} را نشان می‌دهد.
     </div>
     <div v-else class="list">
-      <button v-for="p in active" :key="(p.friend ? 's-' : 'm-') + p.id" class="row plan" @click="router.push(p.friend ? `/shared-plans/${p.id}` : `/plans/${p.id}`)">
-        <span class="plan-ico">{{ kindIcon[p.kind] }}</span>
-        <span class="who">
-          <span class="name" style="display: block">{{ p.title }}</span>
-          <span class="sub">
-            {{ p.kind_label }} · {{ p.friend ? 'صاحب حساب: ' + p.owner : (p.contact_name || 'بدون طرف حساب') }}
-            · {{ num(p.paid_n) }} پرداخت‌شده از {{ num(p.n_parts) }}
-            · {{ num(p.remaining_n) }} باقی‌مانده
-            <template v-if="p.next_due"> · سررسید بعدی {{ p.next_due.label }}</template>
+      <div v-for="p in active" :key="(p.friend ? 's-' : 'm-') + p.id" class="plan-card" :class="{ expanded: expandedId === planKey(p) }">
+        <button type="button" class="row plan plan-card-head" @click="togglePlan(p)">
+          <span class="plan-ico">{{ kindIcon[p.kind] }}</span>
+          <span class="who">
+            <span class="name" style="display: block">{{ p.title }}</span>
+            <span class="sub">
+              {{ p.kind_label }} · {{ p.friend ? 'صاحب حساب: ' + p.owner : (p.contact_name || 'بدون طرف حساب') }}
+              · {{ num(p.paid_n) }} پرداخت‌شده از {{ num(p.n_parts) }}
+            </span>
+            <span v-if="p.next_due" class="sub">سررسید بعدی {{ p.next_due.label }}</span>
+            <span class="bar"><i :style="{ width: pct(p) + '%' }" :class="p.side === 'receive' ? 'cr' : 'db'" /></span>
           </span>
-          <span v-if="p.next_installment_amount" class="sub">قسط بعدی: {{ fmt(p.next_installment_amount) }} تومان</span>
-          <span class="bar"><i :style="{ width: pct(p) + '%' }" :class="p.side === 'receive' ? 'cr' : 'db'" /></span>
-        </span>
-        <span class="amt">
-          <span class="n" :class="p.side === 'receive' ? 't-credit' : 't-debt'" style="display: block">{{ compact(p.remaining) }}</span>
-          <span class="w">{{ p.side === 'receive' ? 'ماندهٔ طلب' : 'ماندهٔ بدهی' }}</span>
-        </span>
-      </button>
+          <span class="amt">
+            <span class="n" :class="p.side === 'receive' ? 't-credit' : 't-debt'" style="display: block">{{ compact(p.remaining) }}</span>
+            <span class="w">{{ pct(p) }}٪ پرداخت‌شده</span>
+          </span>
+        </button>
+        <div v-if="expandedId === planKey(p)" class="plan-expanded">
+          <div class="plan-expanded-info">
+            <span><small>پرداخت‌شده</small><b>{{ num(p.paid_n) }} از {{ num(p.n_parts) }}</b></span>
+            <span><small>قسط بعدی</small><b>{{ fmt(p.next_installment_amount) }} تومان</b></span>
+            <span><small>مانده</small><b :class="p.side === 'receive' ? 't-credit' : 't-debt'">{{ fmt(p.remaining) }} تومان</b></span>
+          </div>
+          <div class="actions plan-card-actions">
+            <button class="btn btn-accent grow" :disabled="busy === p.next_part_id || !p.next_part_id" @click="quickPay(p)">
+              <Icon name="check" />{{ p.friend ? 'پرداخت کردم' : p.side === 'receive' ? 'دریافت شد' : 'پرداخت کردم' }}
+            </button>
+            <button class="btn btn-ghost grow" @click="router.push(p.friend ? `/shared-plans/${p.id}` : `/plans/${p.id}`)">
+              <Icon name="calendar" />لیست اقساط
+            </button>
+            <button v-if="!p.friend" class="btn btn-ghost grow" @click="openEdit(p)">
+              <Icon name="edit" />ویرایش
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
 
     <template v-if="done.length">
@@ -205,4 +260,59 @@ async function created(plan) {
   </template>
 
   <PlanSheet v-if="sheet" :people="people" @close="sheet = false" @saved="created" />
+  <PlanSheet v-if="editPlan" :people="people" :plan="editPlan" @close="editPlan = null" @saved="planEdited" />
 </template>
+
+<style scoped>
+.plan-card {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.plan-card + .plan-card {
+  margin-top: 8px;
+}
+.plan-card.expanded {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  box-shadow: 0 8px 24px rgba(19, 28, 51, 0.07);
+}
+.plan-card-head {
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: right;
+}
+.plan-expanded {
+  border-top: 1px solid var(--line);
+  padding: 12px 14px 14px;
+}
+.plan-expanded-info {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.plan-expanded-info span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  text-align: center;
+}
+.plan-expanded-info small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.plan-expanded-info b {
+  font-size: 13px;
+}
+.plan-card-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 0;
+}
+.plan-card-actions .btn:last-child:nth-child(3) {
+  grid-column: 1 / -1;
+}
+</style>

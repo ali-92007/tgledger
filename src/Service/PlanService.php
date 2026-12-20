@@ -267,6 +267,93 @@ final class PlanService
         });
     }
 
+    /** Update plan metadata and unpaid scheduling. Amount and installment count never change. */
+    public function update(int $ownerId, int $planId, array $in): array
+    {
+        return $this->db->transaction(function () use ($ownerId, $planId, $in): array {
+            $plan = $this->plans->find($ownerId, $planId) ?? throw new UserError('این مورد پیدا نشد.');
+            if ($plan['cancelled_at'] !== null) {
+                throw new UserError('این مورد لغو شده است.');
+            }
+
+            $kind = (string)($in['kind'] ?? $plan['kind']);
+            if (!isset(self::KINDS[$kind])) {
+                throw new UserError('نوع باید وام، چک یا قرض باشد.');
+            }
+            $direction = (string)($in['direction'] ?? $plan['direction']);
+            if (!in_array($direction, ['lent', 'borrowed'], true)) {
+                throw new UserError('جهت نامعتبر است.');
+            }
+            $title = Text::clip(Text::squash((string)($in['title'] ?? $plan['title'])), 80);
+            if ($title === '') {
+                $title = self::KINDS[$kind];
+            }
+            $contactId = !empty($in['contact_id']) ? (int)$in['contact_id'] : null;
+            $contact = null;
+            if ($contactId !== null) {
+                $contact = $this->contacts->find($ownerId, $contactId) ?? throw new UserError('این شخص پیدا نشد.');
+            }
+            $accountScope = (string)($in['account_scope'] ?? $plan['account_scope']);
+            if (!in_array($accountScope, ['personal', 'family'], true)) {
+                throw new UserError('حوزه حساب نامعتبر است.');
+            }
+            if ($contact !== null && (string)$contact['account_scope'] !== $accountScope) {
+                throw new UserError('حوزه وام با حوزه حساب طرف حساب یکی نیست.');
+            }
+            $remind = (int)($in['remind_before'] ?? $plan['remind_before']);
+            if ($remind < 0 || $remind > 30) {
+                throw new UserError('یادآوری باید بین ۰ تا ۳۰ روز قبل از سررسید باشد.');
+            }
+            $refNo = Text::clip(Text::squash((string)($in['ref_no'] ?? '')), 100);
+            $note = Text::clip(Text::squash((string)($in['note'] ?? '')), 300);
+            $firstDueInput = trim((string)($in['first_due'] ?? ''));
+            $firstDue = $firstDueInput !== '' ? (Jalali::parseDate($firstDueInput) ?? throw new UserError('تاریخ اولین سررسید نامعتبر است.')) : null;
+            $shared = (bool)($in['shared'] ?? true);
+            $inLedger = $contact !== null && (bool)($in['in_ledger'] ?? true);
+
+            $ledgerFieldsChanged = $direction !== (string)$plan['direction']
+                || $contactId !== ($plan['contact_id'] !== null ? (int)$plan['contact_id'] : null)
+                || $inLedger !== ((bool)$plan['in_ledger']);
+            if ($ledgerFieldsChanged && $this->plans->paidCount($planId) > 0) {
+                throw new UserError('جهت، طرف حساب و ثبت در حساب بعد از شروع پرداخت قابل تغییر نیست.');
+            }
+            if ($firstDue !== null && $firstDue !== (string)$plan['first_due'] && $this->plans->paidCount($planId) > 0) {
+                throw new UserError('تاریخ اقساط بعد از ثبت پرداخت قابل تغییر نیست.');
+            }
+
+            if ($ledgerFieldsChanged) {
+                $oldRow = $this->tx->findByRef($ownerId, 'plan', $planId);
+                if ($oldRow !== null) {
+                    $this->ledger->void($ownerId, (int)$oldRow['id']);
+                }
+                if ($inLedger && $contactId !== null) {
+                    $this->ledger->record(
+                        $ownerId, $contactId, $direction === 'lent' ? 'add' : 'sub', (int)$plan['total'],
+                        self::KINDS[$kind] . ': ' . $title . ' (' . (int)$plan['n_parts'] . ' قسط)',
+                        'plan', null, $ownerId, 'plan', $planId
+                    );
+                }
+            }
+
+            $this->plans->updatePlan($ownerId, $planId, [
+                'kind' => $kind,
+                'direction' => $direction,
+                'title' => $title,
+                'contact_id' => $contactId,
+                'account_scope' => $accountScope,
+                'remind_before' => $remind,
+                'shared' => $shared,
+                'in_ledger' => $inLedger,
+                'ref_no' => $refNo !== '' ? $refNo : null,
+                'note' => $note !== '' ? $note : null,
+            ]);
+            if ($firstDue !== null && $firstDue !== (string)$plan['first_due']) {
+                $this->plans->updateUnpaidDueDates($planId, $firstDue);
+            }
+            return $this->detail($ownerId, $planId);
+        });
+    }
+
     // ---- reads --------------------------------------------------------------------------------
 
     /** @return list<array<string,mixed>> */

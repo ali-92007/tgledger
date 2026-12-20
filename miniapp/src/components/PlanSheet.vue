@@ -6,7 +6,11 @@ import { fmt, num, parseNumber, jalaliTodayText, toLatin } from '../format'
 import { haptic } from '../tg'
 
 /** Create a loan / cheque / debt with its installments. */
-const props = defineProps({ people: { type: Array, default: () => [] }, personId: { type: Number, default: null } })
+const props = defineProps({
+  people: { type: Array, default: () => [] },
+  personId: { type: Number, default: null },
+  plan: { type: Object, default: null },
+})
 const emit = defineEmits(['close', 'saved'])
 
 const kinds = [
@@ -14,22 +18,23 @@ const kinds = [
   { v: 'cheque', t: 'چک' },
   { v: 'debt', t: 'قرض' },
 ]
-const kind = ref('loan')
-const direction = ref('lent')
-const contactId = ref(props.personId || 0)
+const kind = ref(props.plan?.kind || 'loan')
+const direction = ref(props.plan?.direction || 'lent')
+const contactId = ref(props.plan?.contact_id || props.personId || 0)
 const accountScope = ref(props.personId
   ? (props.people.find((p) => p.id === Number(props.personId))?.account_scope || 'personal')
-  : 'personal')
-const title = ref('')
+  : (props.plan?.account_scope || 'personal'))
+const title = ref(props.plan?.title || '')
 const amountMode = ref('each') // each | total
 const amountText = ref('')
 const unit = ref(1e6)
-const count = ref(12)
-const firstDue = ref(jalaliTodayText())
-const remind = ref(1)
-const shared = ref(true)
-const inLedger = ref(true)
-const refNo = ref('')
+const count = ref(props.plan?.n_parts || 12)
+const firstDue = ref(props.plan?.first_due || jalaliTodayText())
+const remind = ref(props.plan?.remind_before ?? 1)
+const shared = ref(props.plan?.shared ?? true)
+const inLedger = ref(props.plan?.in_ledger ?? true)
+const refNo = ref(props.plan?.ref_no || '')
+const note = ref(props.plan?.note || '')
 const busy = ref(false)
 const error = ref('')
 
@@ -43,6 +48,7 @@ watch(person, (p) => {
   if (p?.account_scope) accountScope.value = p.account_scope
 })
 const isCheque = computed(() => kind.value === 'cheque')
+const isEdit = computed(() => !!props.plan)
 const n = computed(() => (isCheque.value ? 1 : Math.max(1, Math.min(120, Number(count.value) || 1))))
 const amount = computed(() => {
   const v = parseNumber(amountText.value)
@@ -59,6 +65,33 @@ function setKind(k) {
 
 async function submit() {
   error.value = ''
+  if (isEdit.value) {
+    busy.value = true
+    try {
+      const body = {
+        kind: kind.value,
+        direction: direction.value,
+        title: title.value.trim(),
+        contact_id: Number(contactId.value) || 0,
+        shared: shared.value,
+        in_ledger: inLedger.value,
+        remind_before: Number(remind.value),
+        account_scope: accountScope.value,
+        ref_no: refNo.value.trim(),
+        note: note.value.trim(),
+        first_due: toLatin(firstDue.value).trim(),
+      }
+      const res = await api.post(`/plans/${props.plan.id}/update`, body)
+      haptic.ok()
+      emit('saved', res.plan)
+    } catch (e) {
+      haptic.err()
+      error.value = e.message
+    } finally {
+      busy.value = false
+    }
+    return
+  }
   if (amount.value <= 0) return (error.value = 'مبلغ را وارد کن.')
   busy.value = true
   try {
@@ -90,7 +123,7 @@ async function submit() {
 </script>
 
 <template>
-  <Sheet title="قسط / وام / چک جدید" @close="emit('close')">
+  <Sheet :title="isEdit ? 'ویرایش وام / چک / قرض' : 'قسط / وام / چک جدید'" @close="emit('close')">
     <form @submit.prevent="submit">
       <label class="label">حوزه حساب</label>
       <div class="seg" role="group" aria-label="حوزه حساب وام یا چک">
@@ -117,21 +150,32 @@ async function submit() {
       <label class="label" for="pl-title">عنوان <span class="muted">(اختیاری)</span></label>
       <input id="pl-title" v-model="title" class="field" maxlength="80" autocomplete="off" :placeholder="isCheque ? 'مثلاً چک اجاره' : 'مثلاً وام ماشین'" />
 
-      <template v-if="!isCheque">
+      <template v-if="!isCheque && !isEdit">
         <div class="seg small" role="group" aria-label="نوع مبلغ" style="margin-top: 12px">
           <button type="button" :class="{ on: amountMode === 'each' }" @click="amountMode = 'each'">مبلغ هر قسط</button>
           <button type="button" :class="{ on: amountMode === 'total' }" @click="amountMode = 'total'">مبلغ کل</button>
         </div>
       </template>
-      <label class="label" for="pl-amt">{{ isCheque ? 'مبلغ چک' : amountMode === 'each' ? 'مبلغ هر قسط' : 'مبلغ کل' }}</label>
-      <div class="amount-row">
-        <input id="pl-amt" v-model="amountText" class="field" inputmode="decimal" autocomplete="off" placeholder="۰" />
-        <div class="seg small" role="group" aria-label="واحد">
-          <button v-for="u in units" :key="u.v" type="button" :class="{ on: unit === u.v }" @click="unit = u.v">{{ u.label }}</button>
+      <template v-if="isEdit">
+        <div class="preview">
+          <span>مبلغ کل: <b>{{ fmt(props.plan.total) }} تومان</b></span>
+          <span>{{ isCheque ? 'یک چک' : `${num(count)} قسط × ${fmt(props.plan.next_installment_amount || Math.floor(props.plan.total / count))} تومان` }}</span>
+          <small>مبلغ و تعداد اقساط قابل ویرایش نیستند.</small>
         </div>
-      </div>
+        <label class="label" for="pl-d">اولین سررسید</label>
+        <input id="pl-d" v-model="firstDue" class="field ltr" inputmode="numeric" autocomplete="off" placeholder="1405/09/15" />
+      </template>
+      <template v-else>
+        <label class="label" for="pl-amt">{{ isCheque ? 'مبلغ چک' : amountMode === 'each' ? 'مبلغ هر قسط' : 'مبلغ کل' }}</label>
+        <div class="amount-row">
+          <input id="pl-amt" v-model="amountText" class="field" inputmode="decimal" autocomplete="off" placeholder="۰" />
+          <div class="seg small" role="group" aria-label="واحد">
+            <button v-for="u in units" :key="u.v" type="button" :class="{ on: unit === u.v }" @click="unit = u.v">{{ u.label }}</button>
+          </div>
+        </div>
+      </template>
 
-      <div v-if="!isCheque" class="two-col">
+      <div v-if="!isCheque && !isEdit" class="two-col">
         <div>
           <label class="label" for="pl-n">تعداد قسط</label>
           <input id="pl-n" v-model="count" class="field" inputmode="numeric" autocomplete="off" />
@@ -142,13 +186,17 @@ async function submit() {
         </div>
       </div>
       <template v-else>
-        <label class="label" for="pl-d">تاریخ سررسید چک</label>
-        <input id="pl-d" v-model="firstDue" class="field ltr" inputmode="numeric" autocomplete="off" placeholder="1405/09/15" />
+        <template v-if="!isEdit">
+          <label class="label" for="pl-d">تاریخ سررسید چک</label>
+          <input id="pl-d" v-model="firstDue" class="field ltr" inputmode="numeric" autocomplete="off" placeholder="1405/09/15" />
+        </template>
+      </template>
+      <template v-if="isCheque">
         <label class="label" for="pl-ref">شماره چک <span class="muted">(اختیاری)</span></label>
         <input id="pl-ref" v-model="refNo" class="field" maxlength="100" autocomplete="off" />
       </template>
 
-      <p class="preview" :class="total > 0 ? 't-credit' : 'muted'">
+      <p v-if="!isEdit" class="preview" :class="total > 0 ? 't-credit' : 'muted'">
         <template v-if="total > 0">{{ isCheque ? '' : `${num(n)} قسط × ${fmt(each)} = ` }}{{ fmt(total) }} تومان</template>
       </p>
 
@@ -160,6 +208,9 @@ async function submit() {
         <option :value="3">از ۳ روز قبل</option>
         <option :value="7">از ۷ روز قبل</option>
       </select>
+
+      <label class="label" for="pl-note">توضیح <span class="muted">(اختیاری)</span></label>
+      <textarea id="pl-note" v-model="note" class="field" maxlength="300" rows="3" />
 
       <template v-if="person">
         <label class="check"><input v-model="inLedger" type="checkbox" /> در حساب {{ person.name }} هم ثبت شود (مانده با هر قسط به‌روز می‌شود)</label>
