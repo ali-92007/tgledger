@@ -19,6 +19,7 @@ use App\Service\LedgerService;
 use App\Service\LinkService;
 use App\Service\SettlementService;
 use App\Support\Jalali;
+use App\Support\Fa;
 use App\Support\Money;
 use App\Support\UserError;
 use App\Telegram\Api as TelegramApi;
@@ -81,6 +82,7 @@ final class CoreApi
         $r->get('/people/{id}/settlements', [$this, 'settlements']);
 
         $r->get('/transactions', [$this, 'transactions']);
+        $r->get('/monthly-flow', [$this, 'monthlyFlow']);
         $r->post('/transactions', [$this, 'createTransaction']);
         $r->post('/transactions/{id}/void', [$this, 'voidTransaction']);
 
@@ -403,6 +405,76 @@ final class CoreApi
             $this->scope($c),
             $accountScope !== '' ? $accountScope : null
         ));
+    }
+
+    public function monthlyFlow(ApiContext $c): array
+    {
+        $accountScope = $c->str('account_scope', 'personal');
+        if (!in_array($accountScope, ['personal', 'family'], true)) {
+            throw new UserError('حوزه حساب نامعتبر است.');
+        }
+
+        $today = Jalali::todayIso();
+        [$currentYear, $currentMonth] = array_slice(Jalali::fromIso($today), 0, 2);
+        $month = $c->str('month');
+        if ($month === '') {
+            $year = $currentYear;
+            $monthNumber = $currentMonth;
+        } elseif (preg_match('/^(\d{4})-(\d{2})$/', $month, $matches)) {
+            $year = (int)$matches[1];
+            $monthNumber = (int)$matches[2];
+        } else {
+            throw new UserError('ماه نامعتبر است.');
+        }
+
+        $firstDay = Jalali::toIso($year, $monthNumber, 1);
+        if ($firstDay === null || $year > $currentYear || ($year === $currentYear && $monthNumber > $currentMonth)) {
+            throw new UserError('ماه انتخاب‌شده معتبر نیست.');
+        }
+        $nextFirstDay = Jalali::addMonthsIso($firstDay, 1);
+        $timezone = new \DateTimeZone('Asia/Tehran');
+        $from = (new \DateTimeImmutable($firstDay . ' 00:00:00', $timezone))->getTimestamp();
+        $until = (new \DateTimeImmutable($nextFirstDay . ' 00:00:00', $timezone))->getTimestamp();
+        $daysElapsed = $year === $currentYear && $monthNumber === $currentMonth
+            ? Jalali::fromIso($today)[2]
+            : Jalali::monthLength($year, $monthNumber);
+
+        $totals = $this->di->get(TransactionRepo::class)->monthlyFlow($c->userId(), $from, $until, $accountScope);
+        $months = [];
+        $monthNames = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'];
+        for ($offset = 0; $offset < 12; $offset++) {
+            $index = $currentYear * 12 + $currentMonth - 1 - $offset;
+            $optionYear = intdiv($index, 12);
+            $optionMonth = $index % 12 + 1;
+            $months[] = [
+                'value' => sprintf('%04d-%02d', $optionYear, $optionMonth),
+                'label' => $monthNames[$optionMonth - 1] . ' ' . Fa::digits((string)$optionYear),
+            ];
+        }
+
+        $depositAverage = $totals['deposit_count'] > 0 ? (int)round($totals['deposits'] / $totals['deposit_count']) : 0;
+        $withdrawalAverage = $totals['withdrawal_count'] > 0 ? (int)round($totals['withdrawals'] / $totals['withdrawal_count']) : 0;
+        return [
+            'month' => sprintf('%04d-%02d', $year, $monthNumber),
+            'month_label' => $monthNames[$monthNumber - 1] . ' ' . Fa::digits((string)$year),
+            'months' => $months,
+            'account_scope' => $accountScope,
+            'days_elapsed' => $daysElapsed,
+            'deposit' => [
+                'total' => $totals['deposits'],
+                'count' => $totals['deposit_count'],
+                'average_per_transaction' => $depositAverage,
+                'daily_average' => (int)round($totals['deposits'] / max(1, $daysElapsed)),
+            ],
+            'withdrawal' => [
+                'total' => $totals['withdrawals'],
+                'count' => $totals['withdrawal_count'],
+                'average_per_transaction' => $withdrawalAverage,
+                'daily_average' => (int)round($totals['withdrawals'] / max(1, $daysElapsed)),
+            ],
+            'net' => $totals['deposits'] - $totals['withdrawals'],
+            'transaction_count' => $totals['deposit_count'] + $totals['withdrawal_count'],
+        ];
     }
 
     public function createTransaction(ApiContext $c): array

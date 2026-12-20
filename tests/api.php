@@ -155,9 +155,30 @@ check(count(req(A, 'GET', '/people')[1]['people']) === 1, 'people list');
 [$s, $r] = req(A, 'GET', '/me');
 check($r['summary']['receivable'] === 1500000 && $r['summary']['count'] === 1 && $r['bot'] === 'ledger_bot', '/me summary');
 
+$jalaliToday = \App\Support\Jalali::fromIso(\App\Support\Jalali::todayIso());
+$currentMonth = sprintf('%04d-%02d', $jalaliToday[0], $jalaliToday[1]);
+[$s, $r] = req(A, 'GET', '/monthly-flow', null, ['month' => $currentMonth, 'account_scope' => 'personal']);
+check($s === 200 && $r['month'] === $currentMonth && count($r['months']) === 12
+    && $r['deposit']['total'] === 2000000 && $r['withdrawal']['total'] === 500000
+    && $r['deposit']['average_per_transaction'] === 2000000 && $r['net'] === 1500000,
+    'monthly flow aggregates selected Jalali month and returns month options and averages');
+[$s, $r] = req(A, 'POST', '/people', ['name' => 'حساب خانواده', 'account_scope' => 'family']);
+$family = $r['person']['id'] ?? 0;
+req(A, 'POST', '/transactions', ['contact_id' => $family, 'type' => 'add', 'amount' => 70000]);
+[$s, $r] = req(A, 'GET', '/monthly-flow', null, ['month' => $currentMonth, 'account_scope' => 'family']);
+check($s === 200 && $r['deposit']['total'] === 70000 && $r['withdrawal']['total'] === 0,
+    'monthly flow isolates family ledger');
+check(req(A, 'GET', '/monthly-flow', null, ['month' => $currentMonth, 'account_scope' => 'other'])[0] === 422
+    && req(A, 'GET', '/monthly-flow', null, ['month' => $currentMonth . '-01'])[0] === 422
+    && req(A, 'GET', '/monthly-flow', null, ['month' => sprintf('%04d-01', $jalaliToday[0] + 1)])[0] === 422,
+    'monthly flow rejects invalid scope, malformed month and future month');
+
 [$s, $r] = req(A, 'POST', "/transactions/{$txSub}/void");
 check($s === 200 && $r['balance'] === 2000000, 'void restores balance');
 check(req(A, 'POST', "/transactions/{$txSub}/void")[0] === 404, 'void twice → 404');
+[$s, $r] = req(A, 'GET', '/monthly-flow', null, ['month' => $currentMonth, 'account_scope' => 'personal']);
+check($s === 200 && $r['withdrawal']['total'] === 0 && $r['transaction_count'] === 1,
+    'monthly flow excludes voided transactions');
 check(req(A, 'POST', "/people/{$ali}/update", ['name' => 'علی رضا'])[1]['person']['name'] === 'علی رضا', 'rename');
 
 echo "Isolation\n";

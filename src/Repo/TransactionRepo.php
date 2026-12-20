@@ -122,6 +122,29 @@ final class TransactionRepo
         );
     }
 
+    /** @return array{deposits:int,withdrawals:int,deposit_count:int,withdrawal_count:int} */
+    public function monthlyFlow(int $userId, int $from, int $until, string $accountScope): array
+    {
+        $row = $this->db->one(
+            'SELECT
+                COALESCE(SUM(CASE WHEN t.delta > 0 THEN t.delta ELSE 0 END), 0) AS deposits,
+                COALESCE(SUM(CASE WHEN t.delta < 0 THEN -t.delta ELSE 0 END), 0) AS withdrawals,
+                COALESCE(SUM(CASE WHEN t.delta > 0 THEN 1 ELSE 0 END), 0) AS deposit_count,
+                COALESCE(SUM(CASE WHEN t.delta < 0 THEN 1 ELSE 0 END), 0) AS withdrawal_count
+             FROM transactions t
+             JOIN contacts c ON c.id = t.contact_id
+             WHERE t.user_id = ? AND t.created_at >= ? AND t.created_at < ?
+               AND t.voided_at IS NULL AND c.account_scope = ?',
+            [$userId, $from, $until, $accountScope]
+        ) ?? [];
+        return [
+            'deposits' => (int)($row['deposits'] ?? 0),
+            'withdrawals' => (int)($row['withdrawals'] ?? 0),
+            'deposit_count' => (int)($row['deposit_count'] ?? 0),
+            'withdrawal_count' => (int)($row['withdrawal_count'] ?? 0),
+        ];
+    }
+
     /** Newest first, with the running balance per contact. @return list<array<string,mixed>> */
     public function page(int $userId, ?int $contactId, int $limit, int $offset, int|string|null $scope = null, ?string $accountScope = null): array
     {

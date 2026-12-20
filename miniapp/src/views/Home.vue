@@ -8,7 +8,7 @@ import PlanSheet from '../components/PlanSheet.vue'
 import IssuerProfileSheet from '../components/IssuerProfileSheet.vue'
 import { api } from '../api'
 import { store, refreshAll, toast } from '../store'
-import { compact, fmt, num, tone, ownerWord, friendTone, friendWord, initial } from '../format'
+import { compact, fmt, num, tone, ownerWord, friendTone, friendWord, initial, jalaliToday } from '../format'
 
 const router = useRouter()
 const q = ref('')
@@ -23,6 +23,15 @@ const upcoming = ref({ mine: [], shared: [] })
 const accounts = ref(null)
 const transactions = ref([])
 const accountScope = ref('personal')
+const flowMonth = ref((() => {
+  const { y, m } = jalaliToday()
+  return `${y}-${String(m).padStart(2, '0')}`
+})())
+const flowScope = ref('personal')
+const monthlyFlow = ref(null)
+const flowError = ref('')
+const flowLoading = ref(false)
+let flowRequestId = 0
 
 const people = computed(() => store.people || [])
 const filteredPeople = computed(() => {
@@ -95,10 +104,34 @@ async function load() {
   }
 }
 
+async function loadMonthlyFlow() {
+  const requestId = ++flowRequestId
+  flowLoading.value = true
+  flowError.value = ''
+  try {
+    const result = await api.get('/monthly-flow', {
+      month: flowMonth.value,
+      account_scope: flowScope.value,
+    })
+    if (requestId === flowRequestId) monthlyFlow.value = result
+  } catch (e) {
+    if (requestId === flowRequestId) flowError.value = e.message
+  } finally {
+    if (requestId === flowRequestId) flowLoading.value = false
+  }
+}
+
 onMounted(async () => {
-  await Promise.all([refreshAll().catch((e) => { error.value = e.message }), load()])
+  await Promise.all([
+    refreshAll().catch((e) => { error.value = e.message }),
+    load(),
+    loadMonthlyFlow(),
+  ])
 })
 watch(accountScope, load)
+watch([flowMonth, flowScope], loadMonthlyFlow)
+
+const flowScale = computed(() => Math.max(1, monthlyFlow.value?.deposit.total || 0, monthlyFlow.value?.withdrawal.total || 0))
 
 function openEntry() {
   if (!people.value.length) sheet.value = 'person'
@@ -196,6 +229,52 @@ function issuerProfileSaved() {
       <button class="btn btn-ghost" @click="openEntry"><Icon name="plus" />ثبت تراکنش</button>
       <button class="btn btn-ghost" @click="issuerProfileOpen = true"><Icon name="people" />مشخصات صادرکنندهٔ فاکتور</button>
     </div>
+
+    <section class="home-section flow-section" aria-labelledby="monthly-flow-title" :aria-busy="flowLoading">
+      <div class="section-heading">
+        <h2 id="monthly-flow-title">گردش مالی ماهانه</h2>
+        <label class="flow-month">
+          <select v-model="flowMonth" class="field" aria-label="انتخاب ماه گزارش">
+            <option v-for="m in monthlyFlow?.months || []" :key="m.value" :value="m.value">{{ m.label }}</option>
+            <option v-if="!monthlyFlow" :value="flowMonth">{{ flowMonth }}</option>
+          </select>
+        </label>
+      </div>
+      <div class="balance-filters flow-scopes" role="group" aria-label="دفتر گزارش">
+        <button type="button" class="balance-filter" :class="{ active: flowScope === 'personal' }" :aria-pressed="flowScope === 'personal'" @click="flowScope = 'personal'">دفتر شخصی</button>
+        <button type="button" class="balance-filter" :class="{ active: flowScope === 'family' }" :aria-pressed="flowScope === 'family'" @click="flowScope = 'family'">دفتر خانوادگی</button>
+      </div>
+      <p v-if="flowError" class="err" style="margin: 8px 18px" role="alert">{{ flowError }}</p>
+      <div v-else-if="flowLoading && !monthlyFlow" class="list" aria-busy="true"><div class="skeleton" /></div>
+      <template v-else-if="monthlyFlow">
+        <p v-if="flowLoading" class="flow-updating">در حال به‌روزرسانی…</p>
+        <div class="flow-card">
+          <div class="flow-net" :class="monthlyFlow.net >= 0 ? 't-credit' : 't-debt'">
+            <small>خالص {{ monthlyFlow.month_label }}</small>
+            <b>{{ monthlyFlow.net < 0 ? '−' : '+' }}{{ compact(monthlyFlow.net) }} <small>تومان</small></b>
+            <span>{{ num(monthlyFlow.transaction_count) }} تراکنش در {{ num(monthlyFlow.days_elapsed) }} روز</span>
+          </div>
+          <div class="flow-comparison" aria-label="مقایسه واریز و برداشت">
+            <i class="flow-deposit" :style="{ flexGrow: monthlyFlow.deposit.total / flowScale }" />
+            <i class="flow-withdrawal" :style="{ flexGrow: monthlyFlow.withdrawal.total / flowScale }" />
+          </div>
+          <div class="flow-columns">
+            <article class="flow-side deposit">
+              <span class="flow-label"><i />واریزها</span>
+              <b class="flow-total">{{ compact(monthlyFlow.deposit.total) }} <small>تومان</small></b>
+              <span>{{ num(monthlyFlow.deposit.count) }} تراکنش · میانگین {{ compact(monthlyFlow.deposit.average_per_transaction) }} تومان</span>
+              <span>میانگین روزانه {{ compact(monthlyFlow.deposit.daily_average) }} تومان</span>
+            </article>
+            <article class="flow-side withdrawal">
+              <span class="flow-label"><i />برداشت‌ها</span>
+              <b class="flow-total">{{ compact(monthlyFlow.withdrawal.total) }} <small>تومان</small></b>
+              <span>{{ num(monthlyFlow.withdrawal.count) }} تراکنش · میانگین {{ compact(monthlyFlow.withdrawal.average_per_transaction) }} تومان</span>
+              <span>میانگین روزانه {{ compact(monthlyFlow.withdrawal.daily_average) }} تومان</span>
+            </article>
+          </div>
+        </div>
+      </template>
+    </section>
 
     <section v-if="people.length" class="home-section">
       <div class="section-heading">
@@ -484,6 +563,107 @@ function issuerProfileSaved() {
 }
 .home-section .empty {
   margin-top: 0;
+}
+.flow-month {
+  width: min(52%, 190px);
+}
+.flow-month .field {
+  margin: 0;
+  min-height: 38px;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+.flow-scopes {
+  padding-bottom: 12px;
+}
+.flow-section .balance-filter.active {
+  border-color: var(--focus);
+  color: var(--ink);
+}
+.flow-card {
+  margin: 0 18px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+.flow-net {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+}
+.flow-net > small,
+.flow-net > span,
+.flow-side > span:not(.flow-label) {
+  color: var(--muted);
+  font-size: 11px;
+}
+.flow-net > b {
+  font-size: 25px;
+  line-height: 1.4;
+}
+.flow-net > b small,
+.flow-total small {
+  font-size: 11px;
+  font-weight: 500;
+}
+.flow-comparison {
+  display: flex;
+  gap: 4px;
+  height: 7px;
+  margin: 14px 0;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--line);
+}
+.flow-comparison i {
+  min-width: 0;
+  border-radius: inherit;
+}
+.flow-deposit {
+  background: var(--credit);
+}
+.flow-withdrawal {
+  background: var(--debt);
+}
+.flow-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.flow-side {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  min-width: 0;
+}
+.flow-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.flow-label i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.flow-side.deposit .flow-label i {
+  background: var(--credit);
+}
+.flow-side.withdrawal .flow-label i {
+  background: var(--debt);
+}
+.flow-total {
+  font-size: 17px;
+  line-height: 1.5;
+}
+.flow-updating {
+  margin: -4px 18px 8px;
+  color: var(--muted);
+  font-size: 11px;
+  text-align: left;
 }
 .balance-filters {
   display: grid;
