@@ -5,6 +5,7 @@ import TopBar from '../components/TopBar.vue'
 import Icon from '../components/Icon.vue'
 import Ledger from '../components/Ledger.vue'
 import EntrySheet from '../components/EntrySheet.vue'
+import OrganizationInvoiceSheet from '../components/OrganizationInvoiceSheet.vue'
 import { api } from '../api'
 import { toast } from '../store'
 import { fmt, friendTone, friendWord, friendSentence } from '../format'
@@ -20,7 +21,7 @@ const page = ref(1)
 const pages = ref(1)
 const loading = ref(true)
 const error = ref('')
-const claiming = ref(false)
+const sheet = ref(null)
 
 async function load(p = 1) {
   try {
@@ -40,8 +41,20 @@ onMounted(() => load())
 const b = computed(() => account.value?.balance ?? 0)
 
 function claimed() {
-  claiming.value = false
+  sheet.value = null
   toast('ارسال شد. بعد از تایید او در حسابت ثبت می‌شود.')
+}
+
+async function saved() {
+  sheet.value = null
+  toast('تغییر در حساب ثبت شد')
+  await load()
+}
+
+async function invoiceCreated(result) {
+  sheet.value = null
+  toast(`فاکتور ${result.invoice_no} ثبت شد · ${fmt(result.total)} تومان`)
+  await load()
 }
 
 async function leave() {
@@ -73,10 +86,22 @@ async function leave() {
       <p class="sentence">{{ friendSentence(account.name, b) }}</p>
     </section>
 
-    <div class="actions">
-      <button class="btn btn-accent grow" @click="claiming = true"><Icon name="check" />پرداخت کردم</button>
-    </div>
-    <p class="muted" style="padding: 0 18px; font-size: 13px">اعلام پرداخت بعد از تایید صاحب حساب در دفتر {{ account.name }} ثبت می‌شود.</p>
+    <template v-if="account.trusted">
+      <button v-if="account.contact_type === 'organization'" class="btn btn-accent full" style="margin: 8px 18px 0; width: calc(100% - 36px)" @click="sheet = 'invoice'">
+        <Icon name="plus" />صدور فاکتور چندقلمی
+      </button>
+      <div class="actions">
+        <button class="btn btn-accent grow" @click="sheet = 'add'"><Icon name="plus" />افزودن</button>
+        <button class="btn btn-ghost grow" @click="sheet = 'sub'"><Icon name="minus" />کسر</button>
+      </div>
+      <p class="muted" style="padding: 0 18px; font-size: 13px">به‌عنوان معتمد، تغییرات مستقیم در دفتر {{ account.name }} ثبت می‌شود.</p>
+    </template>
+    <template v-else>
+      <div class="actions">
+        <button class="btn btn-accent grow" @click="sheet = 'claim'"><Icon name="check" />پرداخت کردم</button>
+      </div>
+      <p class="muted" style="padding: 0 18px; font-size: 13px">اعلام پرداخت بعد از تایید صاحب حساب در دفتر {{ account.name }} ثبت می‌شود.</p>
+    </template>
 
     <template v-if="rows.length">
       <Ledger :rows="rows" friend />
@@ -85,5 +110,7 @@ async function leave() {
     <div v-else class="empty"><strong>هنوز تراکنشی نیست</strong></div>
   </template>
 
-  <EntrySheet v-if="claiming" mode="claim" :person="{ id }" @close="claiming = false" @saved="claimed" />
+  <EntrySheet v-if="sheet === 'claim'" mode="claim" :person="{ id }" @close="sheet = null" @saved="claimed" />
+  <EntrySheet v-if="sheet === 'add' || sheet === 'sub'" :person="account" :type="sheet" @close="sheet = null" @saved="saved" />
+  <OrganizationInvoiceSheet v-if="sheet === 'invoice'" :person="account" @close="sheet = null" @saved="invoiceCreated" />
 </template>

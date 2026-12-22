@@ -261,6 +261,8 @@ check(req(C, 'GET', '/shared')[1]['accounts'][0]['name'] === 'شرکت تست', 
 check($s === 200 && $r['person']['member_count'] === 2 && count($r['members']) === 2, 'owner can see organization members');
 check(req(B, 'GET', "/shared/{$orgId}")[0] === 200 && req(C, 'GET', "/shared/{$orgId}")[0] === 200, 'all invited members can read the shared organization account');
 check(req(B, 'GET', "/people/{$orgId}")[0] !== 200, 'organization members cannot access owner-only person routes');
+check(req(B, 'POST', '/transactions', ['contact_id' => $orgId, 'type' => 'add', 'amount' => 1])[0] === 422,
+    'organization members cannot write to the ledger until trusted');
 [$s, $r] = req(A, 'POST', "/people/{$orgId}/update", ['invoice_note' => "شماره کارت: ۶۰۶۳\nبه نام کاربر"]);
 check($s === 200 && $r['person']['invoice_note'] === "شماره کارت: ۶۰۶۳\nبه نام کاربر",
     'organization owner can save a multiline default invoice note');
@@ -533,6 +535,58 @@ $previousOrgId = $app->di->get(\App\Repo\TransactionRepo::class)
     ->previousIdForContact($orgId, (int)($r['transaction']['id'] ?? 0));
 check($s === 200 && $previousOrgRow !== null && $previousOrgId === (int)$previousOrgRow['id'],
     'new organization invoice can reference the preceding invoice when there is an opening balance');
+
+echo "Trusted account access\n";
+[$s, $trustedPerson] = req(A, 'POST', '/people', ['name' => 'حساب معتمد']);
+$trustedPersonId = (int)($trustedPerson['person']['id'] ?? 0);
+preg_match('#start=i_([0-9a-f]{16})$#', req(A, 'POST', "/people/{$trustedPersonId}/invite")[1]['url'] ?? '', $trustedInvite);
+$app->di->get(\App\Service\LinkService::class)->accept(B, $trustedInvite[1] ?? '');
+check(req(B, 'POST', '/transactions', ['contact_id' => $trustedPersonId, 'type' => 'add', 'amount' => 1000])[0] === 422,
+    'a linked friend cannot write until the owner trusts them');
+[$s, $r] = req(A, 'GET', "/people/{$trustedPersonId}");
+check($s === 200 && count($r['members']) === 1 && $r['members'][0]['trusted'] === false,
+    'personal account owner sees their linked friend as untrusted by default');
+[$s, $r] = req(A, 'POST', "/people/{$trustedPersonId}/members/" . B . "/trust", ['trusted' => true]);
+check($s === 200 && $r['members'][0]['trusted'] === true
+    && req(B, 'GET', "/shared/{$trustedPersonId}")[1]['account']['trusted'] === true,
+    'owner can grant trusted access to the linked friend');
+req(B, 'POST', '/transactions', ['contact_id' => $trustedPersonId, 'type' => 'add', 'amount' => 1000]);
+[$s, $r] = req(B, 'POST', '/transactions', ['contact_id' => $trustedPersonId, 'type' => 'sub', 'amount' => 250]);
+$trustedTx = $app->di->get(\App\Core\Database::class)->one(
+    'SELECT user_id, created_by FROM transactions WHERE id = ?',
+    [(int)($r['transaction']['id'] ?? 0)]
+);
+check($s === 200 && $r['balance'] === 750 && (int)$trustedTx['user_id'] === A && (int)$trustedTx['created_by'] === B,
+    'trusted friend can add and subtract while transactions remain owned and attributed correctly');
+check(req(B, 'POST', "/people/{$trustedPersonId}/update", ['name' => 'تغییر غیرمجاز'])[0] === 404,
+    'trusted access does not grant account-management permissions');
+req(A, 'POST', "/people/{$trustedPersonId}/members/" . B . "/trust", ['trusted' => false]);
+check(req(B, 'POST', '/transactions', ['contact_id' => $trustedPersonId, 'type' => 'add', 'amount' => 1])[0] === 422,
+    'revoking trust immediately removes direct ledger-write access');
+
+[$s, $trustedOrg] = req(A, 'POST', '/people', ['name' => 'سازمان با معتمد', 'contact_type' => 'organization']);
+$trustedOrgId = (int)($trustedOrg['person']['id'] ?? 0);
+preg_match('#start=i_([0-9a-f]{16})$#', req(A, 'POST', "/people/{$trustedOrgId}/invite")[1]['url'] ?? '', $trustedOrgInvite);
+$app->di->get(\App\Service\LinkService::class)->accept(C, $trustedOrgInvite[1] ?? '');
+req(A, 'POST', "/people/{$trustedOrgId}/members/" . C . "/trust", ['trusted' => true]);
+[$s, $r] = req(C, 'POST', "/people/{$trustedOrgId}/invoices", [
+    'items' => [['description' => 'خدمات معتمد', 'quantity' => 1, 'unit_price' => 1500]],
+]);
+$trustedInvoiceTx = $app->di->get(\App\Core\Database::class)->one(
+    'SELECT user_id, created_by FROM transactions WHERE id = ?',
+    [(int)($r['tx_id'] ?? 0)]
+);
+check($s === 200 && $r['total'] === 1500,
+    'trusted organization member can issue an invoice');
+check((int)$trustedInvoiceTx['user_id'] === A && (int)$trustedInvoiceTx['created_by'] === C,
+    'trusted organization invoice is owned by the account owner and attributed to its creator');
+check(req(C, 'GET', "/shared/{$trustedOrgId}")[1]['account']['trusted'] === true,
+    'trusted organization member sees trusted access on the shared account');
+check(req(C, 'POST', "/people/{$trustedOrgId}/update", ['invoice_note' => 'غیرمجاز'])[0] === 404,
+    'trusted organization member still cannot change account settings');
+req(A, 'POST', "/people/{$trustedOrgId}/members/" . C . "/remove");
+check(req(C, 'GET', "/shared/{$trustedOrgId}")[0] === 404,
+    'removing an organization member also removes their trusted access');
 
 echo "Export & access policy\n";
 $before = count($tg->sent);

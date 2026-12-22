@@ -162,6 +162,7 @@ final class ContactRepo
     public function archive(int $userId, int $id): void
     {
         $this->db->transaction(function () use ($userId, $id): void {
+            $this->db->exec('DELETE FROM account_trustees WHERE contact_id = ? AND EXISTS (SELECT 1 FROM contacts WHERE id = ? AND user_id = ?)', [$id, $id, $userId]);
             $this->db->exec('DELETE FROM organization_members WHERE contact_id = ? AND EXISTS (SELECT 1 FROM contacts WHERE id = ? AND user_id = ?)', [$id, $id, $userId]);
             $this->db->exec('DELETE FROM invites WHERE contact_id = ? AND used_at IS NULL', [$id]);
             $this->db->exec(
@@ -240,6 +241,12 @@ final class ContactRepo
     {
         $this->db->transaction(function () use ($userId, $id): void {
             $this->db->exec(
+                'DELETE FROM account_trustees WHERE contact_id = ? AND EXISTS (
+                    SELECT 1 FROM contacts WHERE id = ? AND user_id = ?
+                )',
+                [$id, $id, $userId]
+            );
+            $this->db->exec(
                 'DELETE FROM organization_members WHERE contact_id = ? AND EXISTS (
                     SELECT 1 FROM contacts WHERE id = ? AND user_id = ? AND contact_type = \'organization\'
                 )',
@@ -260,6 +267,7 @@ final class ContactRepo
 
     public function unlinkByFriend(int $friendId, int $id): bool
     {
+        $this->db->exec('DELETE FROM account_trustees WHERE contact_id = ? AND user_id = ?', [$id, $friendId]);
         $removed = $this->db->exec('DELETE FROM organization_members WHERE contact_id = ? AND user_id = ?', [$id, $friendId]);
         return $removed > 0 || $this->db->exec('UPDATE contacts SET linked_user_id = NULL WHERE id = ? AND linked_user_id = ?', [$id, $friendId]) > 0;
     }
@@ -279,11 +287,55 @@ final class ContactRepo
 
     public function removeOrganizationMember(int $ownerId, int $contactId, int $memberId): bool
     {
-        return $this->db->exec(
-            'DELETE FROM organization_members
-              WHERE contact_id = ? AND user_id = ?
-                AND EXISTS (SELECT 1 FROM contacts WHERE id = ? AND user_id = ? AND contact_type = \'organization\' AND archived_at IS NULL)',
-            [$contactId, $memberId, $contactId, $ownerId]
+        return $this->db->transaction(function () use ($ownerId, $contactId, $memberId): bool {
+            $removed = $this->db->exec(
+                'DELETE FROM organization_members
+                  WHERE contact_id = ? AND user_id = ?
+                    AND EXISTS (SELECT 1 FROM contacts WHERE id = ? AND user_id = ? AND contact_type = \'organization\' AND archived_at IS NULL)',
+                [$contactId, $memberId, $contactId, $ownerId]
+            ) > 0;
+            if ($removed) {
+                $this->db->exec('DELETE FROM account_trustees WHERE contact_id = ? AND user_id = ?', [$contactId, $memberId]);
+            }
+            return $removed;
+        });
+    }
+
+    public function setTrusted(int $ownerId, int $contactId, int $memberId, bool $trusted): void
+    {
+        if ($memberId === $ownerId) {
+            throw new UserError('صاحب حساب نمی‌تواند خودش را به‌عنوان معتمد اضافه کند.');
+        }
+        $this->db->transaction(function () use ($ownerId, $contactId, $memberId, $trusted): void {
+            $contact = $this->find($ownerId, $contactId);
+            if ($contact === null) {
+                throw new UserError('این حساب پیدا نشد.');
+            }
+            $isMember = $contact['contact_type'] === 'organization'
+                ? $this->hasOrganizationMember($contactId, $memberId)
+                : (int)($contact['linked_user_id'] ?? 0) === $memberId;
+            if (!$isMember) {
+                throw new UserError('فقط عضو متصل به حساب را می‌توان معتمد کرد.');
+            }
+            if ($trusted) {
+                $this->db->exec(
+                    'INSERT OR IGNORE INTO account_trustees (contact_id, user_id, created_at) VALUES (?, ?, ?)',
+                    [$contactId, $memberId, time()]
+                );
+            } else {
+                $this->db->exec(
+                    'DELETE FROM account_trustees WHERE contact_id = ? AND user_id = ?',
+                    [$contactId, $memberId]
+                );
+            }
+        });
+    }
+
+    public function isTrusted(int $contactId, int $userId): bool
+    {
+        return (int)$this->db->val(
+            'SELECT COUNT(*) FROM account_trustees WHERE contact_id = ? AND user_id = ?',
+            [$contactId, $userId]
         ) > 0;
     }
 
@@ -298,7 +350,7 @@ final class ContactRepo
             : ($contact['linked_user_id'] !== null ? 1 : 0);
     }
 
-    /** @return list<array{id:int,first_name:string,last_name:string,username:?string}> */
+    /** @return list<array{id:int,first_name:string,last_name:string,username:?string,trusted:int}> */
     public function membersForOwner(int $ownerId, int $contactId): array
     {
         $contact = $this->find($ownerId, $contactId);
@@ -307,7 +359,8 @@ final class ContactRepo
         }
         if ($contact['contact_type'] === 'organization') {
             return $this->db->all(
-                'SELECT u.id, u.first_name, u.last_name, u.username
+                'SELECT u.id, u.first_name, u.last_name, u.username,
+                        EXISTS (SELECT 1 FROM account_trustees at WHERE at.contact_id = om.contact_id AND at.user_id = om.user_id) AS trusted
                    FROM organization_members om JOIN users u ON u.id = om.user_id
                   WHERE om.contact_id = ? ORDER BY u.first_name, u.id',
                 [$contactId]
@@ -317,8 +370,10 @@ final class ContactRepo
             return [];
         }
         return $this->db->all(
-            'SELECT id, first_name, last_name, username FROM users WHERE id = ?',
-            [(int)$contact['linked_user_id']]
+            'SELECT u.id, u.first_name, u.last_name, u.username,
+                    EXISTS (SELECT 1 FROM account_trustees at WHERE at.contact_id = ? AND at.user_id = u.id) AS trusted
+               FROM users u WHERE u.id = ?',
+            [$contactId, (int)$contact['linked_user_id']]
         );
     }
 
@@ -338,6 +393,7 @@ final class ContactRepo
 
     private const SHARED_SELECT =
         'SELECT c.id, c.name, c.contact_type, c.user_id AS owner_id, c.notify, u.first_name, u.last_name, u.username,
+                EXISTS (SELECT 1 FROM account_trustees at WHERE at.contact_id = c.id AND at.user_id = ?) AS trusted,
                 COALESCE((SELECT SUM(t.delta) FROM transactions t WHERE t.contact_id = c.id AND t.voided_at IS NULL), 0) AS balance
            FROM contacts c JOIN users u ON u.id = c.user_id
           WHERE (c.linked_user_id = ? OR EXISTS (
@@ -347,13 +403,13 @@ final class ContactRepo
     /** Accounts other people share with $friendId. @return list<array<string,mixed>> */
     public function sharedFor(int $friendId): array
     {
-        return $this->db->all(self::SHARED_SELECT . ' ORDER BY u.first_name, c.id', [$friendId, $friendId]);
+        return $this->db->all(self::SHARED_SELECT . ' ORDER BY u.first_name, c.id', [$friendId, $friendId, $friendId]);
     }
 
     /** @return array<string,mixed>|null */
     public function findShared(int $friendId, int $contactId): ?array
     {
-        return $this->db->one(self::SHARED_SELECT . ' AND c.id = ?', [$friendId, $friendId, $contactId]);
+        return $this->db->one(self::SHARED_SELECT . ' AND c.id = ?', [$friendId, $friendId, $friendId, $contactId]);
     }
 
     /** Any contact row regardless of owner (internal use by services/listeners). */

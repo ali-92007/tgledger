@@ -78,6 +78,7 @@ final class CoreApi
         $r->post('/people/{id}/invite', [$this, 'invite']);
         $r->post('/people/{id}/unlink', [$this, 'unlink']);
         $r->post('/people/{id}/members/{memberId}/remove', [$this, 'removeMember']);
+        $r->post('/people/{id}/members/{memberId}/trust', [$this, 'setTrusted']);
         $r->post('/people/{id}/settle', [$this, 'settle']);
         $r->get('/people/{id}/settlements', [$this, 'settlements']);
 
@@ -213,6 +214,37 @@ final class CoreApi
         return $this->contacts()->find($c->userId(), $id ?? $c->id()) ?? throw new ApiException('این شخص پیدا نشد.', 404);
     }
 
+    /**
+     * Resolve an owner or trusted-member account for ledger writes.
+     * @return array{contact:array<string,mixed>,owner_id:int}
+     */
+    private function writablePerson(ApiContext $c, int $id, bool $userError = false): array
+    {
+        if ($contact = $this->contacts()->find($c->userId(), $id)) {
+            return ['contact' => $contact, 'owner_id' => $c->userId()];
+        }
+        $shared = $this->contacts()->findShared($c->userId(), $id);
+        if ($shared !== null && (bool)$shared['trusted']) {
+            $contact = $this->contacts()->raw($id);
+            if ($contact !== null && $contact['archived_at'] === null) {
+                return ['contact' => $contact, 'owner_id' => (int)$shared['owner_id']];
+            }
+        }
+        if ($userError) {
+            throw new UserError('این شخص پیدا نشد.');
+        }
+        throw new ApiException('این شخص پیدا نشد.', 404);
+    }
+
+    /** @return list<array<string,mixed>> */
+    private function ownerMembers(ApiContext $c, int $contactId): array
+    {
+        return array_map(static function (array $member): array {
+            $member['trusted'] = (bool)$member['trusted'];
+            return $member;
+        }, $this->contacts()->membersForOwner($c->userId(), $contactId));
+    }
+
     // ---- handlers ----------------------------------------------------------------------------
 
     public function me(ApiContext $c): array
@@ -266,7 +298,7 @@ final class CoreApi
         $svc = $this->di->get(SettlementService::class);
         return [
             'person' => $this->person($p, $this->ledger()->balance((int)$p['id']), true),
-            'members' => $this->contacts()->membersForOwner($c->userId(), (int)$p['id']),
+            'members' => $this->ownerMembers($c, (int)$p['id']),
             'transactions' => $this->txPage($page),
             'scope' => $scope === null ? 'open' : (string)$scope,
             'settle' => $svc->status($c->userId(), (int)$p['id']),
@@ -333,7 +365,8 @@ final class CoreApi
 
     public function createOrganizationInvoice(ApiContext $c): array
     {
-        $person = $this->ownedPerson($c);
+        $access = $this->writablePerson($c, $c->id());
+        $person = $access['contact'];
         if ($person['contact_type'] !== 'organization') {
             throw new UserError('صدور فاکتور فقط برای سازمان‌ها ممکن است.');
         }
@@ -349,7 +382,7 @@ final class CoreApi
             $note = $c->body['invoice_note'];
         }
         return $this->di->get(\App\Service\OrganizationInvoiceService::class)
-            ->create($c->userId(), (int)$person['id'], $items, $note);
+            ->create($access['owner_id'], (int)$person['id'], $items, $note, $c->userId());
     }
 
     public function remindPerson(ApiContext $c): array
@@ -384,7 +417,18 @@ final class CoreApi
             || !$this->contacts()->removeOrganizationMember($c->userId(), (int)$p['id'], $c->id('memberId'))) {
             throw new ApiException('عضو سازمان پیدا نشد.', 404);
         }
-        return ['members' => $this->contacts()->membersForOwner($c->userId(), (int)$p['id'])];
+        return ['members' => $this->ownerMembers($c, (int)$p['id'])];
+    }
+
+    public function setTrusted(ApiContext $c): array
+    {
+        $p = $this->ownedPerson($c);
+        $trusted = $c->body['trusted'] ?? null;
+        if (!is_bool($trusted)) {
+            throw new UserError('وضعیت معتمد باید روشن یا خاموش باشد.');
+        }
+        $this->contacts()->setTrusted($c->userId(), (int)$p['id'], $c->id('memberId'), $trusted);
+        return ['members' => $this->ownerMembers($c, (int)$p['id'])];
     }
 
     public function transactions(ApiContext $c): array
@@ -490,15 +534,17 @@ final class CoreApi
             }
             $invoiceNote = $c->body['invoice_note'];
         }
+        $access = $this->writablePerson($c, $c->int('contact_id'), true);
         $res = $this->ledger()->record(
-            $c->userId(),
-            $c->int('contact_id'),
+            $access['owner_id'],
+            (int)$access['contact']['id'],
             $type,
             $this->amount($c),
             $c->str('reason') ?: null,
+            createdBy: $c->userId(),
             invoiceNote: $invoiceNote
         );
-        $row = $this->di->get(TransactionRepo::class)->findOwned($c->userId(), $res['id']);
+        $row = $this->di->get(TransactionRepo::class)->findOwned($access['owner_id'], $res['id']);
         return [
             'transaction' => $this->tx($row ?? []),
             'balance' => $res['balance'],
@@ -526,6 +572,7 @@ final class CoreApi
             'name' => $organization ? (string)$s['name'] : UserRepo::displayName($s),
             'contact_type' => $organization ? 'organization' : 'person',
             'balance' => (int)$s['balance'],
+            'trusted' => (bool)($s['trusted'] ?? false),
         ];
     }
 

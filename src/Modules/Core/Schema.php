@@ -386,6 +386,25 @@ ALTER TABLE plans ADD COLUMN account_scope VARCHAR(16) NOT NULL DEFAULT 'persona
 CREATE INDEX ix_contacts_scope ON contacts(user_id, account_scope);
 CREATE INDEX ix_plans_scope ON plans(user_id, account_scope);
 SQL],
+            'core_012_account_trustees' => ['sqlite' => <<<'SQL'
+CREATE TABLE account_trustees (
+    contact_id INTEGER NOT NULL REFERENCES contacts(id),
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (contact_id, user_id)
+);
+CREATE INDEX ix_account_trustees_user ON account_trustees(user_id, contact_id);
+SQL, 'mysql' => <<<'SQL'
+CREATE TABLE account_trustees (
+    contact_id BIGINT NOT NULL,
+    user_id BIGINT NOT NULL,
+    created_at BIGINT NOT NULL,
+    PRIMARY KEY (contact_id, user_id),
+    KEY ix_account_trustees_user (user_id, contact_id),
+    CONSTRAINT fk_account_trustees_contact FOREIGN KEY (contact_id) REFERENCES contacts(id),
+    CONSTRAINT fk_account_trustees_user FOREIGN KEY (user_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+SQL],
         ];
     }
 

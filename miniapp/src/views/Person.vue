@@ -36,6 +36,7 @@ const invoiceNote = ref('')
 const invoiceNoteBusy = ref(false)
 const invoiceNoteError = ref('')
 const reminderBusy = ref(false)
+const trustBusy = ref(false)
 
 async function load(p = 1) {
   try {
@@ -143,6 +144,19 @@ async function removeMember(member) {
     refreshAll()
   } catch (e) {
     toast(e.message, 'err')
+  }
+}
+
+async function toggleTrusted(member) {
+  trustBusy.value = true
+  try {
+    const res = await api.post(`/people/${id.value}/members/${member.id}/trust`, { trusted: !member.trusted })
+    members.value = res.members
+    toast(member.trusted ? 'اعتماد این عضو لغو شد' : 'این عضو معتمد شد')
+  } catch (e) {
+    toast(e.message, 'err')
+  } finally {
+    trustBusy.value = false
   }
 }
 
@@ -304,8 +318,8 @@ async function copyInvite() {
     <button v-if="person.contact_type === 'organization' || !person.linked" class="menu-item" @click="makeInvite">
       <Icon name="link" />{{ person.contact_type === 'organization' ? 'دعوت عضو سازمان' : 'لینک دعوت (دوستت حسابش را ببیند)' }}
     </button>
-    <button v-if="person.contact_type === 'organization'" class="menu-item" @click="sheet = 'members'">
-      <Icon name="people" />اعضای سازمان ({{ num(person.member_count) }})
+    <button v-if="person.contact_type === 'organization' || person.linked" class="menu-item" @click="sheet = 'members'">
+      <Icon name="people" />{{ person.contact_type === 'organization' ? `اعضا و معتمدان سازمان (${num(person.member_count)})` : 'مدیریت معتمد' }}
     </button>
     <button v-if="person.contact_type === 'organization'" class="menu-item" @click="editInvoiceNote">
       <Icon name="edit" />توضیحات پیش‌فرض فاکتور
@@ -353,18 +367,24 @@ async function copyInvite() {
     </div>
   </Sheet>
 
-  <Sheet v-if="sheet === 'members'" :title="`اعضای ${person.name}`" @close="sheet = null">
+  <Sheet v-if="sheet === 'members'" :title="person.contact_type === 'organization' ? `اعضای ${person.name}` : `معتمد ${person.name}`" @close="sheet = null">
+    <p class="muted" style="margin-top: 0">
+      معتمد می‌تواند مستقیم به حساب مبلغ اضافه یا از آن کم کند؛ در سازمان، امکان صدور فاکتور هم دارد.
+    </p>
     <div v-if="!members.length" class="empty" style="padding: 20px">
-      <strong>هنوز عضوی دعوت نشده</strong>
-      از منوی سازمان «دعوت عضو سازمان» را بزن و برای هر نفر یک لینک بساز.
+      <strong>{{ person.contact_type === 'organization' ? 'هنوز عضوی دعوت نشده' : 'هنوز دوستی به حساب وصل نیست' }}</strong>
+      برای اضافه کردن معتمد، ابتدا از منو لینک دعوت بساز و حساب دوستت را متصل کن.
     </div>
     <div v-else class="list">
       <div v-for="m in members" :key="m.id" class="row org-member">
         <span class="who">
           <span class="name" style="display: block">{{ [m.first_name, m.last_name].filter(Boolean).join(' ') || `@${m.username || m.id}` }}</span>
-          <span class="sub">{{ m.username ? '@' + m.username : `شناسه ${m.id}` }}</span>
+          <span class="sub">{{ m.username ? '@' + m.username : `شناسه ${m.id}` }} · {{ m.trusted ? 'معتمد' : 'فقط مشاهده و اعلام پرداخت' }}</span>
         </span>
-        <button class="mini" type="button" @click="removeMember(m)">قطع دسترسی</button>
+        <div class="actions" style="padding: 0; gap: 6px">
+          <button class="mini" type="button" :disabled="trustBusy" @click="toggleTrusted(m)">{{ m.trusted ? 'لغو اعتماد' : 'اعتماد' }}</button>
+          <button v-if="person.contact_type === 'organization'" class="mini" type="button" @click="removeMember(m)">قطع دسترسی</button>
+        </div>
       </div>
     </div>
   </Sheet>

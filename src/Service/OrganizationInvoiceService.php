@@ -86,7 +86,13 @@ final class OrganizationInvoiceService
      * @param list<array<string,mixed>> $items
      * @return array{invoice_no:string,total:int,discount_total:int,balance:int,tx_id:int}
      */
-    public function create(int $userId, int $contactId, array $items, ?string $invoiceNote = null): array
+    public function create(
+        int $userId,
+        int $contactId,
+        array $items,
+        ?string $invoiceNote = null,
+        ?int $createdBy = null
+    ): array
     {
         $contact = $this->contacts->find($userId, $contactId);
         if ($contact === null || $contact['contact_type'] !== 'organization') {
@@ -174,6 +180,7 @@ final class OrganizationInvoiceService
         $createdAt = time();
         $invoice = $this->db->transaction(function () use (
             $userId,
+            $createdBy,
             $contactId,
             $invoiceItems,
             $invoiceNote,
@@ -197,7 +204,8 @@ final class OrganizationInvoiceService
                 'add',
                 $total,
                 'فاکتور سازمانی ' . $invoiceNo,
-                'invoice'
+                'invoice',
+                createdBy: $createdBy ?? $userId
             );
             $this->db->exec('UPDATE organization_invoices SET tx_id = ? WHERE id = ?', [$tx['id'], $invoiceId]);
             foreach ($invoiceItems as $item) {
